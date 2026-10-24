@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261024-4';
+const BUILD = '20261024-5';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -62,11 +62,18 @@ const SVG = {
 /* ---------- 时钟 / 日期 ---------- */
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 
+let lastDateText = '';   // 日期只在跨天时重绘，不必每秒重建 DOM
+
 function updateClock() {
+  if (document.hidden) return;   // 新标签页不在前台时不做无谓更新
   const d = new Date();
   const p = n => String(n).padStart(2, '0');
   el('clock').textContent = p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
-  el('date').textContent = d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 星期' + WEEK[d.getDay()];
+  const dateText = d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日 星期' + WEEK[d.getDay()];
+  if (dateText !== lastDateText) {
+    lastDateText = dateText;
+    el('date').textContent = dateText;
+  }
 }
 
 /* ---------- 搜索栏 ---------- */
@@ -118,6 +125,16 @@ function fallbackToCdn(img, url) {
 
 /* ---------- 收藏夹：状态与渲染 ---------- */
 let bookmarksTree = null;
+let treePromise = null;
+
+/* 收藏树共用一次 getTree：多个面板同时初始化时只发一个请求；
+ * force=true 用于数据已经变过、必须拿最新树的场景。 */
+function loadTree(force) {
+  if (!treePromise || force) {
+    treePromise = chrome.bookmarks.getTree().then(t => (bookmarksTree = t[0]));
+  }
+  return treePromise;
+}
 const expanded = new Set(['1', '2']);   // 已展开的顶层分组（默认展开书签栏/其他书签）
 
 function countBookmarks(node) {
@@ -412,14 +429,16 @@ function sortFlatItems(items) {
     return items.slice().sort((a, b) => (a.title || a.url || '').localeCompare(b.title || b.url || '', 'zh'));
   }
   if (sortMode === 'time') {
-    return items.slice().sort((a, b) => (b.dateAdded || 0) - (a.dateAdded || 0));
+    // 极少数书签没有 dateAdded（同步/API 创建），用 id 当序，保证顺序确定而不是全并列
+    const stamp = n => Number(n.dateAdded) || Number(n.id) || 0;
+    return items.slice().sort((a, b) => stamp(b) - stamp(a));
   }
   return items;   // default：保持树顺序
 }
 
-function renderTree() {
-  chrome.bookmarks.getTree().then(tree => {
-    bookmarksTree = tree[0];
+function renderTree(force) {
+  // 首次加载复用共用请求；之后每次重绘都强制取最新数据（调用方已刷新过时可传 false）
+  loadTree(force === undefined ? !!bookmarksTree : force).then(() => {
     const list = el('bookmarkList');
     const keepScroll = list.scrollTop;   // 列表就是滚动容器，重建前先记住位置
     list.innerHTML = '';
@@ -752,7 +771,7 @@ function findFolder(node, name) {
 function renderWorkFolder() {
   const grid = el('workTools');
   if (!bookmarksTree) {
-    chrome.bookmarks.getTree().then(t => { bookmarksTree = t[0]; renderWorkFolder(); });
+    loadTree().then(renderWorkFolder);
     return;
   }
   const folder = findFolder(bookmarksTree, WORK_FOLDER);
@@ -766,7 +785,7 @@ function renderWorkFolder() {
 function renderPrivateFolder() {
   const box = el('privateTools');
   if (!bookmarksTree) {
-    chrome.bookmarks.getTree().then(t => { bookmarksTree = t[0]; renderPrivateFolder(); });
+    loadTree().then(renderPrivateFolder);
     return;
   }
   const folder = findFolder(bookmarksTree, PRIVATE_FOLDER);
@@ -786,7 +805,7 @@ function renderPrivateFolder() {
 function renderPrivateFolderC() {
   const box = el('privateToolsC');
   if (!bookmarksTree) {
-    chrome.bookmarks.getTree().then(t => { bookmarksTree = t[0]; renderPrivateFolderC(); });
+    loadTree().then(renderPrivateFolderC);
     return;
   }
   const folder = findFolder(bookmarksTree, TOOLC_FOLDER);
@@ -828,7 +847,7 @@ function renderRecent() {
 
 function renderRightPanel() {
   if (!bookmarksTree) {   // 收藏数据未就绪：加载完成后自动重调（与工具A/B模块一致）
-    chrome.bookmarks.getTree().then(t => { bookmarksTree = t[0]; renderRightPanel(); });
+    loadTree().then(renderRightPanel);
     return;
   }
   renderRecent();
@@ -1006,7 +1025,6 @@ function setupPageNav() {
     const startY = window.scrollY;
     const endY = target.offsetTop;
     const t0 = performance.now();
-    htmlEl.style.scrollSnapType = 'none';      // 动画期间禁用吸附，落点精确
     htmlEl.style.overflowAnchor = 'none';      // 禁用滚动锚定，防止布局变化被浏览器微调
     function step(now) {
       const p = Math.min(1, (now - t0) / JUMP_MS);
@@ -1016,7 +1034,6 @@ function setupPageNav() {
         requestAnimationFrame(step);
       } else {
         window.scrollTo(0, target.offsetTop);  // 最终帧用最新测量值，落点绝对精确
-        htmlEl.style.scrollSnapType = '';
         htmlEl.style.overflowAnchor = '';
         lock = false;
         window.__isJumping = false;
@@ -1094,7 +1111,16 @@ function bindEvents() {
   let timer = null;
   const schedule = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => { renderTree(); renderWorkFolder(); renderPrivateFolder(); renderPrivateFolderC(); renderRightPanel(); }, 250);
+    timer = setTimeout(() => {
+      // 先取一次最新树，再让各面板基于同一份数据重绘，避免面板拿到旧树
+      loadTree(true).then(() => {
+        renderTree(false);
+        renderWorkFolder();
+        renderPrivateFolder();
+        renderPrivateFolderC();
+        renderRightPanel();
+      });
+    }, 250);
   };
   chrome.bookmarks.onCreated.addListener(schedule);
   chrome.bookmarks.onRemoved.addListener(schedule);
@@ -1255,6 +1281,10 @@ function nodeContainsId(node, id) {
 /* ---------- 启动 ---------- */
 updateClock();
 setInterval(updateClock, 1000);
+// 从后台切回前台立刻对齐一次，避免看到停住的旧时间
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) updateClock();
+});
 bindEvents();
 updateViewBtn();              // 启动时按记忆的模式更新切换按钮文字
 renderWorkFolder();

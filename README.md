@@ -80,6 +80,7 @@ OMOnewtab/
 │   └── store/          # 商店素材：logo 300、促销图块 440×280 / 1400×560、截图 1280×800
 ├── tools/
 │   ├── build.ps1       # 打包：出 zip（商店上传 / 分发用）
+│   ├── smoke.mjs       # 冒烟测试：node tools/smoke.mjs（假 DOM 跑真实 newtab.js）
 │   ├── make_store_assets.py  # 生成商店 logo 与促销图块
 │   └── gen_icons.py    # 重新生成插件图标（一般用不到）
 ├── PRIVACY.md          # 隐私说明（商店审核需要）
@@ -116,6 +117,16 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1
 
 以后想上架商店（可选）：素材与流程见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
 
+## 自测（可选）
+
+改完代码想先确认没写崩，跑一遍冒烟测试（需要 Node 18+，不用装任何依赖）：
+
+```bash
+node tools/smoke.mjs
+```
+
+它用假 DOM 和假 `chrome.bookmarks` 在 Node 里加载真实的 `newtab.js`，检查收藏树过滤、favicon 降级链路、启动时只发一次 `getTree`、键盘操作、多选、拖拽校验、时钟节流等。全部通过时打印「全部通过」并返回 0，否则列出失败项并返回 1。
+
 ## 隐私
 
 书签只在本地读写，不上传任何服务器；唯一的外发请求是获取站点图标（仅发送域名）。详见 [PRIVACY.md](PRIVACY.md)。
@@ -147,6 +158,7 @@ git clone https://github.com/OMOrider/OMOnewtab.git
 不需要编译，clone 后直接按「在 Edge 中安装」加载该目录即可；也可以在仓库页面 `Code → Download ZIP`，解压后加载。
 
 ## 版本记录
+- **1.0.5**（2026-10-24）：启动时收藏树只请求一次（原来 4 个面板加列表各发一次、共 6 次），收藏变化后各面板基于同一份新数据重绘，不再出现面板显示旧内容；时钟只在跨天时重绘日期、标签页在后台不空转、切回前台立刻对齐；时间排序缺少 `dateAdded` 时按 id 兜底；去掉翻页动画里无效的 `scroll-snap` 设置和 `style.css` 中未使用的 `.wrap`；新增 `tools/smoke.mjs` 冒烟测试
 - **1.0.4**（2026-10-24）：键盘可用性——收藏行/文件夹/分组头可 Tab 聚焦，↑↓ 在行间移动、←→ 收起展开、Home/End 跳首尾，回车打开、Delete 删除、F2 重命名、Shift+F10 或菜单键弹右键菜单，并补上焦点轮廓与 aria 标签；多选新增「全选」和「点分组头整组选中」，多选计数实时朗读；弹窗内任意输入框回车即保存；拖拽根分组不再触发浏览器报错
 - **1.0.3**（2026-10-24）：修 7 处问题——「最近添加」空态文案与 14 天窗口对齐；favicon 三级降级改为真正生效的 cravatar.cn → icon.horse → 首字母（原 icon.horse 分支不可达）；统一 favicon 域名口径（代码与文档都是 cravatar.cn）；收藏列表重建后保留滚动位置；保存/移动/改名改为 await 并在失败时提示，不再静默失败；私人页输入框右键恢复系统菜单；平铺视图也隐藏「移动设备书签」，与分组视图数量一致
 - **1.0.2**（2026-10-24）：移除 crx 打包与仓库内安装包（Chromium 137 起禁止安装非商店来源的本地 crx）；`tools/build.ps1` 只产出 zip；安装方式统一为「加载解压的扩展」；`BUILD` 标记更新

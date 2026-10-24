@@ -41,12 +41,6 @@ body {
 .hidden { display: none !important; }
 
 /* ===== 布局 ===== */
-.wrap {
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 56px 24px 80px;
-}
-
 .clock {
   font-family: "PuHuiClock", "Maple Mono NF CN", "Segoe UI",
                "Microsoft YaHei", sans-serif;
