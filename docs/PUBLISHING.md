@@ -47,8 +47,11 @@ pwsh -File tools\build.ps1 -Version 1.0.2
 
 ```powershell
 # 在仓库根目录执行，按提示输入两次口令
+# gpg 由 Git for Windows 自带，若系统 PATH 里没有，用下面这行指定（默认就在这个位置）
+$gpg = "$env:ProgramFiles\Git\usr\bin\gpg.exe"
+
 New-Item -ItemType Directory keys -Force | Out-Null
-gpg -c --cipher-algo AES256 --s2k-digest-algo SHA512 -o keys/OMOnewtab.pem.gpg dist/OMOnewtab.pem
+& $gpg -c --cipher-algo AES256 --s2k-digest-algo SHA512 -o keys/OMOnewtab.pem.gpg dist/OMOnewtab.pem
 git add keys/OMOnewtab.pem.gpg
 git commit -m "备份签名私钥（GPG 对称加密）"
 git push
@@ -63,9 +66,10 @@ git push
 ```powershell
 git clone git@github.com:OMOrider/OMOnewtab.git
 cd OMOnewtab
+$gpg = "$env:ProgramFiles\Git\usr\bin\gpg.exe"   # 系统 PATH 里有 gpg 时可省略
 New-Item -ItemType Directory dist -Force | Out-Null
-gpg -d -o dist/OMOnewtab.pem keys/OMOnewtab.pem.gpg   # 输入口令
-pwsh -File tools\build.ps1                            # 产出同 ID 的 crx
+& $gpg -d -o dist/OMOnewtab.pem keys/OMOnewtab.pem.gpg   # 输入口令
+pwsh -File tools\build.ps1                               # 产出同 ID 的 crx
 ```
 
 **退役这台电脑前**：
