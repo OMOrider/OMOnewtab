@@ -83,5 +83,14 @@ if (-not $edge) {
     }
 }
 
+# 5. 入库副本：release/ 下保留可直接下载的 crx（dist/ 本身不入库）
+$release = Join-Path $root 'release'
+$crx = Join-Path $dist "$name.crx"
+if (Test-Path $crx) {
+    New-Item -ItemType Directory -Path $release -Force | Out-Null
+    Copy-Item $crx (Join-Path $release "$name.crx") -Force
+    Write-Host "   release: $(Join-Path $release "$name.crx")" -ForegroundColor Green
+}
+
 Write-Host ''
 Write-Host "打包完成：$dist" -ForegroundColor Cyan

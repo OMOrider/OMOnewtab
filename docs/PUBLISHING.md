@@ -1,14 +1,14 @@
 # 打包与发布
 
-本文覆盖三条分发路线：本地加载解压目录（现在的方式）、自签名 `.crx`、上传到 **Microsoft Edge 加载项商店**。
+**当前方案：自签名 `.crx`。** 打好包放进仓库的 `release/` 目录，换电脑或发给朋友时直接下载装。商店上架作为备选保留在文末（需要注册 Partner Center，暂时不走）。
 
 ## 三种方式对比
 
 | 方式 | 适合谁 | 优点 | 限制 |
 |---|---|---|---|
 | 加载解压目录 | 自己调试 / 自用 | 改完刷新标签页就生效，无需打包 | 每台机器要手动加载，且开发人员模式得一直开着 |
-| 自签名 `.crx` | 自己另一台电脑、公司内部分发 | 拖进扩展页即可安装，带版本号可覆盖升级 | 双击安装已被浏览器禁用；需开发人员模式拖动，或用企业策略强制安装 |
-| Edge 加载项商店 | 给别人用 | 可被搜索安装、自动更新、用户无需开开发人员模式 | 要注册 Partner Center、过审核；扩展 ID 由商店分配 |
+| 自签名 `.crx`（**当前用这个**） | 自己另一台电脑、发给朋友 | 拖进扩展页即可安装，带版本号可覆盖升级 | 双击安装已被浏览器禁用；需在扩展页拖入 |
+| Edge 加载项商店 | 给不特定的人用 | 可被搜索安装、自动更新、用户无需开开发人员模式 | 要注册 Partner Center、过审核；扩展 ID 由商店分配 |
 
 ## 本地打包
 
@@ -17,13 +17,14 @@ pwsh -File tools\build.ps1              # 版本号自动读 manifest.json
 pwsh -File tools\build.ps1 -Version 1.0.2
 ```
 
-产物在 `dist/`（已被 `.gitignore` 忽略）：
+产物：
 
 | 文件 | 用途 |
 |---|---|
-| `OMOnewtab-<版本>.zip` | 上传商店 / 发给别人加载解压 |
-| `OMOnewtab-<版本>.crx` | 自签名安装包 |
-| `OMOnewtab.pem` | 签名私钥，**必须保管**，决定扩展 ID |
+| `dist/OMOnewtab-<版本>.crx` | 自签名安装包（dist/ 已被 git 忽略） |
+| `release/OMOnewtab-<版本>.crx` | 同上，但**入库**，方便直接在 GitHub 上点下载 |
+| `dist/OMOnewtab-<版本>.zip` | 商店上传备用 / 发给别人加载解压 |
+| `dist/OMOnewtab.pem` | 签名私钥，**必须保管**，决定扩展 ID |
 
 要点：
 
@@ -39,7 +40,23 @@ pwsh -File tools\build.ps1 -Version 1.0.2
 - 可行做法二：企业策略 `ExtensionSettings` / `ExtensionInstallForcelist` 指向 crx（内网/域环境）
 - 结论：**只给自己用时，解压目录比 crx 更省事**，crx 的价值主要在内部分发
 
-## 上传到 Edge 加载项商店
+## 怎么把 crx 装到另一台电脑
+
+1. 在这台电脑上 `pwsh -File tools\build.ps1`，把生成的 `release/OMOnewtab-<版本>.crx` 提交并 push
+2. 在另一台电脑打开仓库的 `release/` 目录 → 点文件 → 右上角 **Download raw file** 存到本地
+3. Edge 地址栏进 `edge://extensions` → 打开「开发人员模式」
+4. 把下载的 `.crx` **拖进这个页面** → 弹窗点「添加扩展」
+5. 进扩展「详细信息」→ 打开「设为新标签页替代」
+
+注意：
+
+- **双击 `.crx` 不会安装**（Chrome 75 / 对应 Edge 起拒绝本地 crx 双击安装），必须拖进扩展页
+- 同一个 `.pem` 打的包 ID 相同，装新版会**覆盖升级**，不会并排出现两个
+- 企业/域环境可以用策略 `ExtensionSettings` / `ExtensionInstallForcelist` 指向 crx 强制安装
+
+## 可选：上架 Edge 加载项商店（当前不走）
+
+> 想给不特定的人用时再看这一节。
 
 ### 1. 注册与提交
 

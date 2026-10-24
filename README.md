@@ -81,6 +81,7 @@ OMOnewtab/
 │   ├── build.ps1       # 打包：出 zip（商店用）与自签名 crx
 │   ├── make_store_assets.py  # 生成商店 logo 与促销图块
 │   └── gen_icons.py    # 重新生成插件图标（一般用不到）
+├── release/            # 打好的 crx 安装包（可直接下载）
 ├── PRIVACY.md          # 隐私说明（商店审核需要）
 ├── .gitattributes      # 换行约定：文本统一 LF
 └── LICENSE             # MIT
@@ -98,19 +99,21 @@ OMOnewtab/
 
 > 注意：如果装了其它新标签页插件，多个覆盖类扩展互斥，最后开启「设为新标签页替代」的那个生效。
 
-## 打包与发布
-
-想分发给别人（而不是自己加载目录）时：
+## 打包与安装包（crx）
 
 ```powershell
-pwsh -File tools\build.ps1          # 产物在 dist/
+pwsh -File tools\build.ps1          # 产出 dist/ 与 release/
 ```
 
-- `dist/OMOnewtab-<版本>.zip`：`manifest.json` 在根目录，可直接上传到 Edge 加载项商店
-- `dist/OMOnewtab-<版本>.crx`：自签名包，拖进 `edge://extensions` 可安装（双击安装已被浏览器禁用）
+- `release/OMOnewtab-<版本>.crx`：自签安装包，**已入库**，可在 GitHub 上直接下载
+- `dist/OMOnewtab-<版本>.zip`：备用（`manifest.json` 在根目录，可加载解压或上传商店）
 - `dist/OMOnewtab.pem`：签名私钥，**别提交、别外传**；同一个 pem + 更高版本号重新打包才会被当作升级
 
-商店素材与完整上架流程（Partner Center 注册、审核要点、可直接复制的商店文案）见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
+**换电脑安装**：下载 `release/` 里的 crx → 打开 `edge://extensions` → 开「开发人员模式」→ 把 crx 拖进页面 → 「添加扩展」→ 在扩展详情里打开「设为新标签页替代」。
+
+> 双击 crx 不会安装（浏览器已禁用本地 crx 双击安装），必须拖进扩展页。
+
+以后想上架商店（可选）：素材与流程见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
 
 ## 隐私
 

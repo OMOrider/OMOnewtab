@@ -4,3 +4,5 @@
 # 二进制资源，不做任何换行转换
 *.png binary
 *.woff2 binary
+*.crx binary
+*.zip binary
