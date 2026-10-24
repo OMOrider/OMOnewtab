@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261024-8';
+const BUILD = '20261024-9';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -855,26 +855,6 @@ function renderRightPanel() {
 
 /* ---------- 两页结构：工作页 / 私人页 ---------- */
 const PAGES = ['pageWork', 'pagePrivate'];
-const ANCHORS = { pageWork: 'anchorWork', pagePrivate: 'anchorPrivate' };
-
-/* 搜索框在页面锚点间飞行（FLIP 动画），时长与翻页滚动保持一致 */
-function syncSearchAnchor(target, dur) {
-  const bar = el('searchWrap');
-  const anchor = el(ANCHORS[target.id] || 'anchorWork');
-  if (!anchor || bar.parentElement === anchor) return;   // 已在目标锚点
-  const from = bar.getBoundingClientRect();
-  anchor.appendChild(bar);
-  const to = bar.getBoundingClientRect();
-  const dx = from.left - to.left;
-  const dy = from.top - to.top;
-  bar.animate([
-    { transform: 'translate(' + dx + 'px, ' + dy + 'px)' },
-    { transform: 'translate(0, 0)' }
-  ], { duration: dur || 300, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' });  // easeOutCubic
-  // 保持输入焦点不丢
-  const input = bar.querySelector('.search');
-  if (document.activeElement === input) input.focus();
-}
 
 /* 当前所在页（离哪个页顶最近） */
 function currentPage() {
@@ -887,26 +867,10 @@ function currentPage() {
   return best;
 }
 
-/* 无动画地把搜索框同步到当前页（覆盖：启动即在某页、Edge 恢复滚动位置等场景） */
-function syncSearchToCurrentPage(silent) {
-  const bar = el('searchWrap');
-  const cur = currentPage();
-  const want = el(ANCHORS[cur]);
-  if (!want || bar.parentElement === want) return;
-  if (silent) want.appendChild(bar);
-  else syncSearchAnchor(el(cur));
-}
-
-// 页面滚动导致所在页变化时（非翻页逻辑的滚动，如恢复位置/键盘滚动），静默同步搜索框；
-// 同时兜底：任何非翻页滚动若停在页之间，自动吸回最近的页顶（纯翻页模式不允许多余位置）
-let lastSide = null;
+// 页面滚动导致所在页变化时（非翻页逻辑的滚动，如恢复位置/键盘滚动），
+// 兜底：任何非翻页滚动若停在页之间，自动吸回最近的页顶（纯翻页模式不允许多余位置）
 let snapTimer = null;
 window.addEventListener('scroll', () => {
-  const side = currentPage();
-  if (side !== lastSide) {
-    lastSide = side;
-    syncSearchToCurrentPage(true);
-  }
   if (window.__isJumping) return;              // 翻页动画中不干预
   clearTimeout(snapTimer);
   snapTimer = setTimeout(() => {
@@ -1017,10 +981,9 @@ function setupPageNav() {
     }
   }, { passive: false });
 
-  // 翻页：手动缓动滚动 650ms，与搜索框飞行同步（同时开始、同时结束）
+  // 翻页：手动缓动滚动 650ms
   const JUMP_MS = 650;
   function jump(target) {
-    syncSearchAnchor(target, JUMP_MS);
     lock = true;
     window.__isJumping = true;
     const htmlEl = document.documentElement;
@@ -1294,7 +1257,6 @@ renderPrivateFolder();
 renderPrivateFolderC();       // 左侧栏第二块：工具C
 renderRightPanel();           // 右侧栏：最近添加
 setupPageNav();
-syncSearchToCurrentPage(true);   // 启动即同步搜索框到当前页
 renderTree();
 
 /* 页面右下角构建标记（验证是否为最新代码） */

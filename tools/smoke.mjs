@@ -5,6 +5,7 @@ import vm from 'node:vm';
 
 const code = fs.readFileSync(new URL('../newtab.js', import.meta.url), 'utf8');
 const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+const html = fs.readFileSync(new URL('../newtab.html', import.meta.url), 'utf8');
 
 let textWrites = 0;   // 统计 textContent 写入次数（用来验证日期不每秒重绘）
 
@@ -276,6 +277,13 @@ check('#workTools 在 flex 列里可收缩',
   /\.page-work #workTools\s*\{[^}]*flex:\s*1 1 auto[\s\S]{0,120}?min-height:\s*0/.test(css));
 check('#workTools 有可见滚动条样式', /#workTools::-webkit-scrollbar\s*\{\s*width:\s*6px/.test(css));
 check('工具列表滚到头不翻页', /scrollable\.closest\('#workTools'\)/.test(code));
+
+// —— 搜索栏只在工作页（1.0.9 起私人页没有）——
+check('私人页没有搜索框占位', !/id="anchorPrivate"/.test(html));
+check('工作页仍有搜索框', /id="searchWrap"/.test(html));
+check('代码不再搬运搜索框', !/syncSearchAnchor|syncSearchToCurrentPage/.test(code));
+check('私人页标题栏顶对齐（12px 上内边距）',
+  /\.page-private \.list-head\s*\{[^}]*padding-top:\s*12px/.test(css));
 
 console.log(fail.length ? '\n失败: ' + fail.join(', ') : '\n全部通过');
 process.exit(fail.length ? 1 : 0);
