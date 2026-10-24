@@ -43,7 +43,7 @@ pwsh -File tools\build.ps1 -Version 1.0.2
 ## 怎么把 crx 装到另一台电脑
 
 1. 在这台电脑上 `pwsh -File tools\build.ps1`，把生成的 `release/OMOnewtab-<版本>.crx` 提交并 push
-2. 在另一台电脑打开仓库的 `release/` 目录 → 点文件 → 右上角 **Download raw file** 存到本地
+2. 在另一台电脑打开仓库的 `release/` 目录 → 点文件 → 右上角 **Download raw file** 存到本地（仓库是私有的，需先在浏览器登录 GitHub；或直接 `git clone` 后从 `release/` 取文件）
 3. Edge 地址栏进 `edge://extensions` → 打开「开发人员模式」
 4. 把下载的 `.crx` **拖进这个页面** → 弹窗点「添加扩展」
 5. 进扩展「详细信息」→ 打开「设为新标签页替代」
@@ -75,7 +75,7 @@ pwsh -File tools\build.ps1 -Version 1.0.2
 | 小促销图块 | 440×280 PNG | ✅ `docs/store/tile-440x280.png` |
 | 大促销图块 | 1400×560 PNG（可选） | ✅ `docs/store/tile-1400x560.png` |
 | 截图 | 1280×800（或 640×480），最多 10 张 | ✅ `docs/store/screenshot-1-private.png`、`screenshot-2-work.png` |
-| 隐私说明 | 可公开访问的网址 | ✅ `PRIVACY.md` → 用 <https://github.com/OMOrider/OMOnewtab/blob/main/PRIVACY.md> |
+| 隐私说明 | 可公开访问的网址 | `PRIVACY.md` 本体已就绪；**仓库改为私有后，仓库链接审核方打不开**，上架前需把内容贴到公开位置（Gist / GitHub Pages / 个人站点） |
 | 支持链接 | 任意可访问页面 | ✅ 仓库 Issues 地址 |
 | Partner Center 账号 | Microsoft 账号 | ⬜ 需要你本人注册 |
 

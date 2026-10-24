@@ -109,7 +109,7 @@ pwsh -File tools\build.ps1          # 产出 dist/ 与 release/
 - `dist/OMOnewtab-<版本>.zip`：备用（`manifest.json` 在根目录，可加载解压或上传商店）
 - `dist/OMOnewtab.pem`：签名私钥，**别提交、别外传**；同一个 pem + 更高版本号重新打包才会被当作升级
 
-**换电脑安装**：下载 `release/` 里的 crx → 打开 `edge://extensions` → 开「开发人员模式」→ 把 crx 拖进页面 → 「添加扩展」→ 在扩展详情里打开「设为新标签页替代」。
+**换电脑安装**：拿到 `release/` 里的 crx（`git clone` 后从 `release/` 取，或登录 GitHub 在网页下载）→ 打开 `edge://extensions` → 开「开发人员模式」→ 把 crx 拖进页面 → 「添加扩展」→ 在扩展详情里打开「设为新标签页替代」。
 
 > 双击 crx 不会安装（浏览器已禁用本地 crx 双击安装），必须拖进扩展页。
 
@@ -137,7 +137,7 @@ pwsh -File tools\build.ps1          # 产出 dist/ 与 release/
 
 ## 仓库与安装包
 
-仓库地址：**https://github.com/OMOrider/OMOnewtab**（公开，MIT 许可）
+仓库地址：**https://github.com/OMOrider/OMOnewtab**（私有仓库，MIT 许可，仅供本人使用；clone / 下载需 GitHub 登录）
 
 ```bash
 git clone https://github.com/OMOrider/OMOnewtab.git
