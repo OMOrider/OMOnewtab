@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261024-3';
+const BUILD = '20261024-4';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -129,6 +129,38 @@ function countBookmarks(node) {
   return n;
 }
 
+/* 浏览器根节点：书签栏 / 其他书签 / 移动设备书签（不可删除、不可改名） */
+const ROOT_IDS = ['1', '2', '3'];
+function isRootId(id) { return ROOT_IDS.includes(String(id)); }
+
+/* 行内键盘：回车/空格=主操作，Delete=删除，F2=重命名，Shift+F10/菜单键=右键菜单 */
+function rowKey(e, primary, node) {
+  if (e.target !== e.currentTarget) return;   // 行内按钮自己处理，不重复触发
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    primary();
+    return;
+  }
+  if (isRootId(node.id)) return;              // 根节点只能展开/收起
+  if (e.key === 'Delete') {
+    e.preventDefault();
+    deleteNode(node);
+    return;
+  }
+  if (e.key === 'F2') {
+    e.preventDefault();
+    openEdit(node);
+    return;
+  }
+  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+    e.preventDefault();
+    const r = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + r.height / 2
+    }));
+  }
+}
+
 function renderBookmarkRow(node, depth) {
   const row = document.createElement('div');
   row.className = 'bm-row';
@@ -137,6 +169,8 @@ function renderBookmarkRow(node, depth) {
   row.dataset.url = node.url || '';
   row.dataset.parentId = node.parentId || '';
   row.draggable = true;      // 支持拖到其他文件夹
+  row.tabIndex = 0;          // 键盘可达：Tab 进入列表，方向键上下移动
+  row.setAttribute('role', 'link');
 
   const icoWrap = document.createElement('span');
   icoWrap.className = 'bm-ico-wrap';
@@ -160,6 +194,7 @@ function renderBookmarkRow(node, depth) {
   const domain = document.createElement('span');
   domain.className = 'bm-domain';
   domain.textContent = hostname(node.url);
+  row.setAttribute('aria-label', title.textContent + (domain.textContent ? '，' + domain.textContent : ''));
 
   const actions = document.createElement('span');
   actions.className = 'bm-actions';
@@ -175,6 +210,7 @@ function renderBookmarkRow(node, depth) {
     openNode(node, e);
   });
   row.addEventListener('auxclick', e => { if (e.button === 1) { e.preventDefault(); openNode(node, e); } });
+  row.addEventListener('keydown', e => rowKey(e, () => (multiMode ? toggleSel(node.id) : openNode(node)), node));
   row.addEventListener('contextmenu', e => {
     e.preventDefault();
     e.stopPropagation();
@@ -202,6 +238,8 @@ function renderFolderRow(folder, depth) {
   row.dataset.id = folder.id;
   row.dataset.parentId = folder.parentId || '';
   row.draggable = true;      // 支持拖到其他文件夹
+  row.tabIndex = 0;          // 键盘可达
+  row.setAttribute('role', 'button');
   const chev = document.createElement('span');
   chev.className = 'chevron';
   chev.innerHTML = SVG.chevron;
@@ -218,6 +256,7 @@ function renderFolderRow(folder, depth) {
   const count = document.createElement('span');
   count.className = 'count';
   count.textContent = countBookmarks(folder);
+  row.setAttribute('aria-label', name.textContent + '，共 ' + count.textContent + ' 项');
 
   const body = document.createElement('div');
   body.className = 'bm-folder-body';
@@ -228,8 +267,10 @@ function renderFolderRow(folder, depth) {
     const willOpen = body.hidden;        // 当前收起 → 点击展开
     body.hidden = !willOpen;
     row.classList.toggle('arrow-down', willOpen);   // 展开 → 箭头向下；收起 → 横向
+    row.setAttribute('aria-expanded', String(willOpen));
     if (willOpen) expanded.add(folder.id); else expanded.delete(folder.id);
   });
+  row.addEventListener('keydown', e => rowKey(e, () => row.click(), folder));
   row.addEventListener('contextmenu', e => {
     e.preventDefault();
     e.stopPropagation();
@@ -248,6 +289,7 @@ function renderFolderRow(folder, depth) {
   const defaultOpen = expanded.has(folder.id);
   body.hidden = !defaultOpen;
   row.classList.toggle('arrow-down', defaultOpen);
+  row.setAttribute('aria-expanded', String(defaultOpen));
 
   row.append(check, chev, ico, name, count);
   wrap.append(row, body);
@@ -272,6 +314,8 @@ function renderSection(rootChild) {
   head.className = 'bm-section-head';
   head.dataset.id = rootChild.id;
   head.draggable = true;     // 支持拖到另一个顶级分组
+  head.tabIndex = 0;         // 键盘可达
+  head.setAttribute('role', 'button');
   const chev = document.createElement('span');
   chev.className = 'chevron';
   chev.innerHTML = SVG.chevron;
@@ -284,6 +328,7 @@ function renderSection(rootChild) {
   const count = document.createElement('span');
   count.className = 'count';
   count.textContent = countBookmarks(rootChild);
+  head.setAttribute('aria-label', name.textContent + '，共 ' + count.textContent + ' 项');
 
   const body = document.createElement('div');
   body.className = 'bm-section-body';
@@ -291,11 +336,14 @@ function renderSection(rootChild) {
 
   head.append(chev, ico, name, count);
   head.addEventListener('click', () => {
+    if (multiMode) { toggleSection(rootChild.id); return; }   // 多选模式：整组选中/取消
     const willOpen = body.hidden;        // 当前收起 → 点击展开
     body.hidden = !willOpen;
     head.classList.toggle('arrow-down', willOpen);   // 展开 → 箭头向下；收起 → 横向
+    head.setAttribute('aria-expanded', String(willOpen));
     if (willOpen) expanded.add(rootChild.id); else expanded.delete(rootChild.id);
   });
+  head.addEventListener('keydown', e => rowKey(e, () => head.click(), rootChild));
   head.addEventListener('contextmenu', e => {
     e.preventDefault();
     e.stopPropagation();
@@ -308,6 +356,7 @@ function renderSection(rootChild) {
   const defaultOpen = expanded.has(rootChild.id);
   body.hidden = !defaultOpen;
   head.classList.toggle('arrow-down', defaultOpen);   // 展开 → 箭头向下；收起 → 横向
+  head.setAttribute('aria-expanded', String(defaultOpen));
 
   section.append(head, body);
   return section;
@@ -442,10 +491,47 @@ function toggleSel(id) {
   updateMultiUI();
 }
 
+/* 多选：当前可见（没被折叠隐藏）的所有行 id */
+function selectableIds() {
+  const list = el('bookmarkList');
+  if (!list) return [];
+  return [...list.querySelectorAll('.bm-row, .bm-folder-row')]
+    .filter(r => r.offsetParent !== null)
+    .map(r => r.dataset.id);
+}
+
+/* 多选：点分组头 = 整组选中/取消 */
+function toggleSection(sectionId) {
+  const list = el('bookmarkList');
+  const head = list && list.querySelector('.bm-section-head[data-id="' + sectionId + '"]');
+  const sec = head ? head.closest('.bm-section') : null;
+  if (!sec) return;
+  const ids = [...sec.querySelectorAll('.bm-row, .bm-folder-row')].map(r => r.dataset.id);
+  const all = ids.length > 0 && ids.every(id => multiSel.has(id));
+  ids.forEach(id => { if (all) multiSel.delete(id); else multiSel.add(id); });
+  updateMultiUI();
+}
+
+/* 多选：全选 / 全不选 */
+function toggleSelectAll() {
+  const ids = selectableIds();
+  const all = ids.length > 0 && ids.every(id => multiSel.has(id));
+  ids.forEach(id => { if (all) multiSel.delete(id); else multiSel.add(id); });
+  updateMultiUI();
+}
+
 function updateMultiUI() {
   el('multiCount').textContent = '已选 ' + multiSel.size + ' 项';
-  document.querySelectorAll('.bm-row, .bm-folder-row').forEach(r => {
+  const list = el('bookmarkList');
+  list.querySelectorAll('.bm-row, .bm-folder-row').forEach(r => {
     r.classList.toggle('multi-selected', multiSel.has(r.dataset.id));
+  });
+  // 分组头：整组都选中时一起高亮，一眼看出范围
+  list.querySelectorAll('.bm-section').forEach(sec => {
+    const rows = [...sec.querySelectorAll('.bm-row, .bm-folder-row')];
+    const all = rows.length > 0 && rows.every(r => multiSel.has(r.dataset.id));
+    const head = sec.querySelector('.bm-section-head');
+    if (head) head.classList.toggle('multi-selected', all);
   });
 }
 
@@ -971,7 +1057,14 @@ function bindEvents() {
   el('btnSave').addEventListener('click', saveModal);
   el('btnCancel').addEventListener('click', closeModal);
   el('modalMask').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
-  el('fldTitle').addEventListener('keydown', e => { if (e.key === 'Enter') saveModal(); });
+  // 弹窗里任意输入框回车即保存（下拉框/按钮保留自己的行为）
+  el('modalMask').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    const tag = e.target.tagName;
+    if (tag === 'SELECT' || tag === 'BUTTON' || tag === 'TEXTAREA') return;
+    e.preventDefault();
+    saveModal();
+  });
 
   // 空白处右键 → 新建文件夹（仅第二页收藏区；第一页不拦截右键，保持浏览器默认菜单）
   document.addEventListener('contextmenu', e => {
@@ -992,6 +1085,7 @@ function bindEvents() {
   });
 
   // 多选批量操作条
+  el('multiAll').addEventListener('click', toggleSelectAll);
   el('multiMove').addEventListener('click', openMoveModal);
   el('multiDelete').addEventListener('click', multiDelete);
   el('multiExit').addEventListener('click', exitMultiMode);
@@ -1010,6 +1104,34 @@ function bindEvents() {
   // 收藏夹拖放：拖动书签/文件夹 → 拖到行边缘=插入排序，拖到文件夹中间=移入
   const bmList = el('bookmarkList');
   let dragId = null;
+
+  /* 列表键盘导航：↑/↓ 在可见行之间移动焦点，←/→ 收起/展开文件夹，Home/End 跳首尾 */
+  const rowsInView = () => [...bmList.querySelectorAll('.bm-row, .bm-folder-row, .bm-section-head')]
+    .filter(r => r.offsetParent !== null);
+  bmList.addEventListener('keydown', e => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    const rows = rowsInView();
+    if (!rows.length) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const cur = document.activeElement;
+      const expandable = cur && cur.classList &&
+        (cur.classList.contains('bm-folder-row') || cur.classList.contains('bm-section-head'));
+      if (!expandable) return;
+      const open = cur.getAttribute('aria-expanded') === 'true';
+      if ((e.key === 'ArrowRight' && !open) || (e.key === 'ArrowLeft' && open)) {
+        e.preventDefault();
+        cur.click();
+      }
+      return;
+    }
+    e.preventDefault();
+    const at = rows.indexOf(document.activeElement);
+    let next = 0;
+    if (e.key === 'ArrowDown') next = at < 0 ? 0 : Math.min(rows.length - 1, at + 1);
+    else if (e.key === 'ArrowUp') next = at < 0 ? 0 : Math.max(0, at - 1);
+    else if (e.key === 'End') next = rows.length - 1;
+    rows[next].focus();
+  });
 
   bmList.addEventListener('dragstart', e => {
     const row = e.target.closest('.bm-row, .bm-folder-row, .bm-section-head');
@@ -1096,6 +1218,7 @@ function dragDropTarget(node, clientY) {
 /* 校验：不能拖到自身；文件夹不能拖进自己的子孙 */
 function dragValid(dragId, t) {
   if (!t || dragId === t.rowId) return false;
+  if (isRootId(dragId)) return false;          // 根分组浏览器不允许移动
   if (t.mode === 'into') {
     if (!t.folderId || dragId === t.folderId) return false;
     const node = findNodeById(bookmarksTree, dragId);

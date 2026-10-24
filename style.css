@@ -334,6 +334,15 @@ body {
 
 .bm-folder-row:hover { background: var(--hover); }
 
+/* 键盘焦点：Tab / 方向键移动时的可见轮廓 */
+.bm-row:focus-visible,
+.bm-folder-row:focus-visible,
+.bm-section-head:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+  background: var(--hover);
+}
+
 /* 拖放状态：拖动中半透明，放置目标虚线高亮 */
 .bm-row.dragging,
 .bm-folder-row.dragging,
@@ -649,7 +658,8 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 }
 
 .bm-row.multi-selected,
-.bm-folder-row.multi-selected { background: rgba(24, 95, 165, 0.08); }
+.bm-folder-row.multi-selected,
+.bm-section-head.multi-selected { background: rgba(24, 95, 165, 0.08); }
 
 /* 多选批量操作条：位于标题栏右侧，与「新建文件夹」按钮同排同风格 */
 .multi-bar {
