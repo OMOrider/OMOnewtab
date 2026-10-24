@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261024-2';
+const BUILD = '20261024-3';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -81,10 +81,11 @@ function resolveUrl(input) {
   return 'https://www.bing.com/search?q=' + encodeURIComponent(input);
 }
 
-/* ---------- Favicon 三层降级 ----------
+/* ---------- Favicon 四级降级 ----------
  * 1) 浏览器缓存图标 chrome-extension://<id>/_favicon/
- * 2) 国内 CDN（cravatar → icon.horse）
- * 3) 域名首字母彩色占位（本地，永远可用） */
+ * 2) 国内 CDN cravatar.cn
+ * 3) 海外 CDN icon.horse（cravatar 也取不到时兜底）
+ * 4) 域名首字母彩色占位（本地，永远可用） */
 function faviconSrc(url) {
   const u = new URL(chrome.runtime.getURL('/_favicon/'));
   u.searchParams.set('pageUrl', url);
@@ -92,10 +93,16 @@ function faviconSrc(url) {
   return u.href;
 }
 
+/* 依次尝试的 CDN：国内优先，再海外 */
+const ICON_CDNS = [
+  d => 'https://cravatar.cn/favicon/api/index.php?url=' + encodeURIComponent(d),
+  d => 'https://icon.horse/icon/' + encodeURIComponent(d)
+];
+
 function fallbackToCdn(img, url) {
   const domain = hostname(url);
-  const stage = img.dataset.stage || 'cdn1';
-  if (stage === 'cdn2') {
+  const stage = Number(img.dataset.stage || 0);   // 已经失败的 CDN 个数
+  if (stage >= ICON_CDNS.length) {
     const wrap = img.parentElement;
     const fb = document.createElement('span');
     fb.className = 'bm-ico-fallback';
@@ -104,10 +111,8 @@ function fallbackToCdn(img, url) {
     wrap.replaceChild(fb, img);
     return;
   }
-  img.dataset.stage = stage === 'cdn1' ? 'cdn2' : 'done';
-  img.src = stage === 'cdn1'
-    ? 'https://cravatar.com/favicon/api/index.php?url=' + encodeURIComponent(domain)
-    : 'https://icon.horse/icon/' + domain;
+  img.dataset.stage = String(stage + 1);
+  img.src = ICON_CDNS[stage](domain);
   img.addEventListener('error', () => fallbackToCdn(img, url), { once: true });
 }
 
@@ -341,6 +346,17 @@ function collectAllBookmarks(node, out) {
   return out;
 }
 
+/* 参与展示的根分组：跳过「移动设备书签」(id 3)，它只在单台设备上有效 */
+function rootChildren() {
+  const kids = (bookmarksTree && bookmarksTree.children) || [];
+  return kids.filter(c => c.id !== '3');
+}
+
+/* 全部可见书签（按树顺序，跨文件夹） */
+function allBookmarks() {
+  return collectAllBookmarks({ children: rootChildren() }, []);
+}
+
 /* 平铺排序：默认（树顺序）/ 名称 / 时间（最新在前） */
 function sortFlatItems(items) {
   if (sortMode === 'name') {
@@ -356,17 +372,17 @@ function renderTree() {
   chrome.bookmarks.getTree().then(tree => {
     bookmarksTree = tree[0];
     const list = el('bookmarkList');
+    const keepScroll = list.scrollTop;   // 列表就是滚动容器，重建前先记住位置
     list.innerHTML = '';
     const frag = document.createDocumentFragment();
     let total = 0;
     if (viewMode === 'flat') {
       // 平铺视图：所有书签扁平列出，无文件夹结构
-      const items = sortFlatItems(collectAllBookmarks(bookmarksTree, []));
+      const items = sortFlatItems(allBookmarks());
       total = items.length;
       for (const n of items) frag.appendChild(renderBookmarkRow(n, 0));
     } else {
-      for (const child of (bookmarksTree.children || [])) {
-        if (child.id === '3') continue; // 跳过「移动端书签」
+      for (const child of rootChildren()) {
         if (child.children && child.children.length) {
           frag.appendChild(renderSection(child));
           total += countBookmarks(child);
@@ -374,6 +390,7 @@ function renderTree() {
       }
     }
     list.appendChild(frag);
+    list.scrollTop = keepScroll;         // 重建后还原，避免列表跳回顶部
     el('emptyHint').classList.toggle('hidden', total > 0);
   }).catch(err => {
     el('bookmarkList').innerHTML = '<div class="empty-hint">读取收藏失败：' + esc(err.message) + '</div>';
@@ -457,10 +474,10 @@ function collectFolders(node, depth, out) {
 function fillParentOptions() {
   const sel = el('fldParent');
   sel.innerHTML = '';
+  if (!bookmarksTree) return;   // 收藏树还没加载好，先不填
   const folders = [];
   const rootNames = { '1': '书签栏', '2': '其他书签' };
-  for (const c of (bookmarksTree.children || [])) {
-    if (c.id === '3') continue;
+  for (const c of rootChildren()) {
     folders.push({ id: c.id, name: rootNames[c.id] || c.title || '未命名文件夹' });
     collectFolders(c, 1, folders);
   }
@@ -536,33 +553,39 @@ function normalizeUrl(raw) {
   return url;
 }
 
-function saveModal() {
+async function saveModal() {
   const title = el('fldTitle').value.trim();
-  if (modalState.mode === 'new') {
-    // 新建：仅文件夹
-    if (!title) { alert('请填写名称'); return; }
-    const parentId = el('fldParent').value;
-    chrome.bookmarks.create({ parentId: parentId, title: title });
-  } else if (modalState.mode === 'move') {
-    // 批量移动：选中的 N 项移到目标文件夹
-    const parentId = el('fldParent').value;
-    for (const id of multiSel) {
-      const n = findNodeById(bookmarksTree, id);
-      if (n && !n.url && (n.id === parentId || nodeContainsId(n, parentId))) {
-        alert('不能移动到选中的文件夹内部');
-        return;
+  try {
+    if (modalState.mode === 'new') {
+      // 新建：仅文件夹
+      if (!title) { alert('请填写名称'); return; }
+      const parentId = el('fldParent').value;
+      await chrome.bookmarks.create({ parentId: parentId, title: title });
+    } else if (modalState.mode === 'move') {
+      // 批量移动：选中的 N 项移到目标文件夹
+      const parentId = el('fldParent').value;
+      for (const id of multiSel) {
+        const n = findNodeById(bookmarksTree, id);
+        if (n && !n.url && (n.id === parentId || nodeContainsId(n, parentId))) {
+          alert('不能移动到选中的文件夹内部');
+          return;
+        }
       }
+      await Promise.all([...multiSel].map(id => chrome.bookmarks.move(id, { parentId: parentId })));
+      exitMultiMode();
+    } else {
+      const patch = { title: title };
+      if (!modalState.isFolder) {
+        const url = normalizeUrl(el('fldUrl').value);
+        if (!url) { alert('请填写网址'); return; }
+        patch.url = url;
+      }
+      await chrome.bookmarks.update(modalState.id, patch);
     }
-    multiSel.forEach(id => chrome.bookmarks.move(id, { parentId: parentId }));
-    exitMultiMode();
-  } else {
-    const patch = { title: title };
-    if (!modalState.isFolder) {
-      const url = normalizeUrl(el('fldUrl').value);
-      if (!url) { alert('请填写网址'); return; }
-      patch.url = url;
-    }
-    chrome.bookmarks.update(modalState.id, patch);
+  } catch (err) {
+    // 写入失败（例如权限被拒、目标已被删掉）：留在弹窗里，给出提示而不是静默
+    alert('保存失败：' + ((err && err.message) || err));
+    return;
   }
   closeModal();
   renderTree();
@@ -700,13 +723,13 @@ function renderRecent() {
   const box = el('rightRecent');
   box.innerHTML = '<div class="tool-head"><span class="list-title">最近添加</span></div>';
   const since = Date.now() - RECENT_DAYS * 24 * 3600 * 1000;   // 14 天时间窗（最近两周）
-  const items = collectAllBookmarks(bookmarksTree, [])
+  const items = allBookmarks()
     .filter(b => b.url && (b.dateAdded || 0) >= since)
     .sort((a, b) => (b.dateAdded || 0) - (a.dateAdded || 0));   // 最新在前
   const list = document.createElement('div');
   list.className = 'tool-list';   // 与左侧工具B 列表同款
   if (!items.length) {
-    list.innerHTML = '<div class="empty-hint side">近一个月暂无收藏</div>';
+    list.innerHTML = '<div class="empty-hint side">近两周暂无收藏</div>';
     box.appendChild(list);
     return;
   }
@@ -953,6 +976,8 @@ function bindEvents() {
   // 空白处右键 → 新建文件夹（仅第二页收藏区；第一页不拦截右键，保持浏览器默认菜单）
   document.addEventListener('contextmenu', e => {
     if (e.target.closest('#pageWork')) return;   // 第一页：无自定义右键
+    // 输入控件保留浏览器原生菜单，否则搜索框里右键出不来「粘贴」
+    if (e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
     e.preventDefault();
     if (e.target.closest('.bm-row') || e.target.closest('.bm-folder-row') || e.target.closest('.bm-section-head')) return;
     showMenu(e.clientX, e.clientY, [
