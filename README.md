@@ -75,7 +75,13 @@ OMOnewtab/
 ├── fonts/clock.woff2   # 时钟字体（普惠体子集，随插件自带）
 ├── icons/              # 插件图标（16/48/128）
 ├── docs/               # 界面截图（README 用）
-├── tools/gen_icons.py  # 重新生成图标的脚本（一般用不到）
+│   ├── PUBLISHING.md   # 打包与上架说明（含商店文案、权限说明）
+│   └── store/          # 商店素材：logo 300、促销图块 440×280 / 1400×560、截图 1280×800
+├── tools/
+│   ├── build.ps1       # 打包：出 zip（商店用）与自签名 crx
+│   ├── make_store_assets.py  # 生成商店 logo 与促销图块
+│   └── gen_icons.py    # 重新生成插件图标（一般用不到）
+├── PRIVACY.md          # 隐私说明（商店审核需要）
 ├── .gitattributes      # 换行约定：文本统一 LF
 └── LICENSE             # MIT
 ```
@@ -91,6 +97,24 @@ OMOnewtab/
 5. 新建一个标签页即可看到效果
 
 > 注意：如果装了其它新标签页插件，多个覆盖类扩展互斥，最后开启「设为新标签页替代」的那个生效。
+
+## 打包与发布
+
+想分发给别人（而不是自己加载目录）时：
+
+```powershell
+pwsh -File tools\build.ps1          # 产物在 dist/
+```
+
+- `dist/OMOnewtab-<版本>.zip`：`manifest.json` 在根目录，可直接上传到 Edge 加载项商店
+- `dist/OMOnewtab-<版本>.crx`：自签名包，拖进 `edge://extensions` 可安装（双击安装已被浏览器禁用）
+- `dist/OMOnewtab.pem`：签名私钥，**别提交、别外传**；同一个 pem + 更高版本号重新打包才会被当作升级
+
+商店素材与完整上架流程（Partner Center 注册、审核要点、可直接复制的商店文案）见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
+
+## 隐私
+
+书签只在本地读写，不上传任何服务器；唯一的外发请求是获取站点图标（仅发送域名）。详见 [PRIVACY.md](PRIVACY.md)。
 
 ## 修改代码后如何生效
 - **只改了代码**（JS/CSS/HTML）：新开一个标签页（或 Ctrl+R 刷新）即可
@@ -119,7 +143,7 @@ git clone https://github.com/OMOrider/OMOnewtab.git
 不需要编译，clone 后直接按「在 Edge 中安装」加载该目录即可；也可以在仓库页面 `Code → Download ZIP`，解压后加载。
 
 ## 版本记录
-- **1.0.1**（2026-10-24）：补 `LICENSE`（MIT）与 `.gitattributes`；README 修正（目录名、多机同步方案、favicon 降级说明、补界面截图）；`.gitignore` 忽略云盘冲突副本；`BUILD` 标记更新
+- **1.0.1**（2026-10-24）：补 `LICENSE`（MIT）与 `.gitattributes`；README 修正（目录名、多机同步方案、favicon 降级说明、补界面截图）；`.gitignore` 忽略云盘冲突副本；`BUILD` 标记更新；新增打包脚本 `tools/build.ps1`、商店素材与 `docs/PUBLISHING.md`、`PRIVACY.md`；`manifest` 补 `minimum_chrome_version: 102`
 - **1.0.0**（2026-08）：首个可用版本——双页布局、收藏夹增删改/拖放/多选、工具 A/B/C 同步、最近添加
 
 ## 许可证

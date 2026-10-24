@@ -2,3 +2,6 @@
 repro-*
 # 云盘 / Syncthing 双向同步留下的冲突副本
 *.sync-conflict-*
+# 打包产物与自签名私钥
+dist/
+*.pem
