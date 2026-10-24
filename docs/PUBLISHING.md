@@ -29,55 +29,32 @@ pwsh -File tools\build.ps1 -Version 1.0.2
 要点：
 
 - zip 根目录直接就是 `manifest.json`，只含运行时文件（`manifest.json`、`newtab.html`、`newtab.js`、`style.css`、`icons/`、`fonts/`），README、docs、tools 不进包
-- 当前自签名私钥对应的扩展 ID：`ancbfphojofebmeeaddpcmfocicoelgp`
+- 当前这台机器私钥对应的扩展 ID：`ancbfphojofebmeeaddpcmfocicoelgp`（随 pem 走，换电脑重新打包会变）
 - **同一个 `.pem` + 更高的 `version`** 重新打包才会被浏览器当成"升级"；换了 pem 就是另一个扩展，会并排装出第二个
 - 私钥一旦泄露，别人可以给你的 ID 签一个更新包；不要提交明文到仓库（`*.pem` 已在 `.gitignore` 中）
 
-## 私钥 `.pem` 的备份与迁移
+## 签名私钥（.pem）与更新方式
 
-**为什么必须备份**：`.pem` 决定扩展 ID（当前 `ancbfphojofebmeeaddpcmfocicoelgp`）。它在 `.gitignore` 里，只存在于本机 `dist/` 一个地方——机器退役、重装系统、`dist/` 被清空，就等于再也发不出"升级包"（换新 pem 打包会变成另一个扩展，几台电脑上并排出现两个）。
+`.pem` 决定扩展 ID：同一个 pem + 更高的 `version` 重新打包，浏览器才会当成"升级"；换了 pem 就是另一个扩展。
 
-**三个副本，至少做到前两条**：
+**当前的选择：不长期固定扩展 ID。** 只给自己几台电脑用、更新频率低，重装那两步的麻烦可以接受，所以仓库里不再保存私钥备份。
 
-1. 密码管理器附件（Bitwarden / 1Password / KeePassXC）
-2. 加密后提交进仓库（推荐，见下）
-3. 离线介质（U 盘）——不要放明文到同步盘或公开网盘
+- 本机 `dist/OMOnewtab.pem` 还在时，`build.ps1` 会自动复用它 → 这台电脑上依旧是"原地升级"
+- 换电脑或删掉 pem 后，下次打包会生成新 pem（扩展 ID 随之改变），此时**先卸载旧版再装**新 crx
+- 卸载只清除扩展自己的偏好（「分组 / 平铺」「排序」两项回到默认），**书签是浏览器数据，不受影响**
 
-**加密入库（已采用）**：仓库里的 `keys/OMOnewtab.pem.enc` 就是加密副本，算法 AES-256-CBC + PBKDF2（60 万次迭代，随机盐），口令只存在密码管理器里。
+更新步骤：
 
-愿意自己再生成一份的话（换口令同理）：
+1. `pwsh -File tools\build.ps1` 打包（产物在 `dist/` 与 `release/`）
+2. 打开 `edge://extensions`，若新 crx 的 ID 与在装版本不同：先点「移除」卸掉旧版
+3. 把新 crx 拖进页面 → 「添加扩展」→ 进「详细信息」打开「设为新标签页替代」
 
-```powershell
-cd D:\OMOnewtab
-$openssl = "$env:ProgramFiles\Git\usr\bin\openssl.exe"
-& $openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in dist/OMOnewtab.pem -out keys/OMOnewtab.pem.enc
-git add keys/OMOnewtab.pem.enc; git commit -m "重加密签名私钥"; git push
-```
-
-- 口令存进密码管理器，**不要**写进仓库、Issue 或任何聊天记录
-- `keys/*.enc` 入库，`*.pem` 仍被忽略 → 明文私钥永远不进 git；即使仓库以后转公开，泄露的只是密文
-- 忘了口令等于没备份，建议把口令和备份放在两处不同的地方
-- 不想用 openssl 的话，GPG 对称加密（`gpg -c --cipher-algo AES256`）同样可以，解密时换成 `gpg -d` 即可
-
-**新电脑恢复**：
-
-```powershell
-git clone git@github.com:OMOrider/OMOnewtab.git
-cd OMOnewtab
-New-Item -ItemType Directory dist -Force | Out-Null
-$openssl = "$env:ProgramFiles\Git\usr\bin\openssl.exe"
-& $openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in keys/OMOnewtab.pem.enc -out dist/OMOnewtab.pem
-# 提示口令时输入；校验 Get-FileHash dist/OMOnewtab.pem 应为 1C9940D3…
-pwsh -File tools\build.ps1    # 产出同 ID 的 crx
-```
-
-详见 [`keys/README.md`](../keys/README.md)。
+**哪天想改回"固定 ID"**：把一份 `OMOnewtab.pem` 放到 `dist/` 下，`build.ps1` 见到它就会用 `--pack-extension-key` 复用；私钥放密码管理器附件或离线介质，别提交明文（`*.pem` 仍被 `.gitignore` 忽略）。
 
 **退役这台电脑前**：
 
-- [ ] pem 已备份，并且**实际验证过**能解密 / 能打开
 - [ ] GitHub 仓库 Settings → Deploy keys 删掉这台机器的 key（本机 `~/.ssh/id_ed25519` 没有口令，文件被拿走就能推这个仓库）
-- [ ] 删掉 `dist/`（里面是明文私钥和安装包）
+- [ ] 删掉 `dist/`（里面有安装包和本机私钥）
 - [ ] 清空 Windows 凭据管理器里与 GitHub 相关的条目（如有）
 
 ## 安装 crx 的现实情况

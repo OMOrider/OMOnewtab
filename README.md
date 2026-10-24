@@ -82,7 +82,6 @@ OMOnewtab/
 │   ├── make_store_assets.py  # 生成商店 logo 与促销图块
 │   └── gen_icons.py    # 重新生成插件图标（一般用不到）
 ├── release/            # 打好的 crx 安装包（可直接下载）
-├── keys/               # 签名私钥的加密备份（口令在密码管理器里）
 ├── PRIVACY.md          # 隐私说明（商店审核需要）
 ├── .gitattributes      # 换行约定：文本统一 LF
 └── LICENSE             # MIT
@@ -108,9 +107,9 @@ pwsh -File tools\build.ps1          # 产出 dist/ 与 release/
 
 - `release/OMOnewtab-<版本>.crx`：自签安装包，**已入库**，可在 GitHub 上直接下载
 - `dist/OMOnewtab-<版本>.zip`：备用（`manifest.json` 在根目录，可加载解压或上传商店）
-- `dist/OMOnewtab.pem`：签名私钥，**别提交、别外传**；同一个 pem + 更高版本号重新打包才会被当作升级
+- `dist/OMOnewtab.pem`：签名私钥，**别提交、别外传**。留着它下次打包会复用同一扩展 ID；删掉则自动生成新 pem（**新 ID**）
 
-> ⚠️ **换电脑 / 重装系统前先备份 `pem`**：它不在仓库里，丢了就再也发不出"升级包"（会变成另一个扩展 ID）。备份与恢复步骤见 [docs/PUBLISHING.md](docs/PUBLISHING.md#私钥-pem-的备份与迁移)。
+> **更新到新版本时**：若 pem 变了（换了电脑或删了 pem），新 crx 会被当成另一个扩展，需先在 `edge://extensions` 移除旧版再装。卸载只重置「分组 / 平铺」「排序」两项偏好，**书签不受影响**。详见 [docs/PUBLISHING.md](docs/PUBLISHING.md#签名私钥pem与更新方式)。
 
 **换电脑安装**：拿到 `release/` 里的 crx（`git clone` 后从 `release/` 取，或登录 GitHub 在网页下载）→ 打开 `edge://extensions` → 开「开发人员模式」→ 把 crx 拖进页面 → 「添加扩展」→ 在扩展详情里打开「设为新标签页替代」。
 

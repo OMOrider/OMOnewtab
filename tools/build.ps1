@@ -8,9 +8,10 @@
 #   OMOnewtab-<版本>/            仅含运行时文件的暂存目录
 #   OMOnewtab-<版本>.zip         Edge 加载项商店上传用（manifest 位于 zip 根目录）
 #   OMOnewtab-<版本>.crx         自签名包，本地/企业策略分发用
-#   OMOnewtab.pem                签名私钥，务必保留：换机器重打包要复用它才能保持同一扩展 ID
+#   OMOnewtab.pem                签名私钥（可选）：留着下次打包复用它以保持同一扩展 ID；删掉则每次生成新 pem（新 ID）
 #
 # 注意：dist/ 与 *.pem 已在 .gitignore 中忽略，不要提交私钥。
+#       pem 变了（换电脑 / 删了 pem）就换了扩展 ID，更新时需先卸载旧版再装。
 
 param(
     [string]$Version = ''
