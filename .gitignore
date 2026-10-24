@@ -1,2 +1,4 @@
 .stfolder*
 repro-*
+# 云盘 / Syncthing 双向同步留下的冲突副本
+*.sync-conflict-*
