@@ -1,82 +1,61 @@
 # 打包与发布
 
-**当前方案：自签名 `.crx`。** 打好包放进仓库的 `release/` 目录，换电脑或发给朋友时直接下载装。商店上架作为备选保留在文末（需要注册 Partner Center，暂时不走）。
+**当前方案：加载解压的扩展。** 自用、换电脑都用「加载解压的扩展」安装，仓库里不再保留安装包，也不存在需要固定的扩展 ID。商店上架作为备选保留在文末（需要注册 Partner Center，暂时不走）。
 
-## 三种方式对比
+## 两种方式对比
 
 | 方式 | 适合谁 | 优点 | 限制 |
 |---|---|---|---|
-| 加载解压目录 | 自己调试 / 自用 | 改完刷新标签页就生效，无需打包 | 每台机器要手动加载，且开发人员模式得一直开着 |
-| 自签名 `.crx`（**当前用这个**） | 自己另一台电脑、发给朋友 | 拖进扩展页即可安装，带版本号可覆盖升级 | 双击安装已被浏览器禁用；需在扩展页拖入 |
+| 加载解压目录（**当前用这个**） | 自己调试 / 自用 / 自己另一台电脑 | 改完刷新标签页就生效，无需打包、无需签名 | 每台机器要手动加载一次，且开发人员模式得一直开着 |
 | Edge 加载项商店 | 给不特定的人用 | 可被搜索安装、自动更新、用户无需开开发人员模式 | 要注册 Partner Center、过审核；扩展 ID 由商店分配 |
 
-## 本地打包
+> **为什么不用 `.crx`**：Chromium 137 起（对应 Edge 137+）禁止安装非商店来源的本地 crx，拖进扩展页只会得到「此扩展不是来自任何已知来源，可能是在你不知情的情况下添加的」，并且开关是灰的、无法启用。个人自用没有绕过的必要，所以本项目已移除全部 crx 相关流程。
+
+## 本地打包（可选）
+
+只有要上架商店或发给别人时才需要打包：
 
 ```powershell
-pwsh -File tools\build.ps1              # 版本号自动读 manifest.json
-pwsh -File tools\build.ps1 -Version 1.0.2
+powershell -ExecutionPolicy Bypass -File tools\build.ps1              # 版本号自动读 manifest.json
+powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Version 1.0.2
 ```
 
-产物：
+> 带 `-ExecutionPolicy Bypass` 是因为 Windows 默认执行策略为 `Restricted`；有 PowerShell 7 时把 `powershell` 换成 `pwsh`。脚本用 .NET 的 `ZipFile` 打包，不依赖 `Compress-Archive`。
+
+产物（`dist/` 已被 git 忽略，不入库）：
 
 | 文件 | 用途 |
 |---|---|
-| `dist/OMOnewtab-<版本>.crx` | 自签名安装包（dist/ 已被 git 忽略） |
-| `release/OMOnewtab-<版本>.crx` | 同上，但**入库**，方便直接在 GitHub 上点下载 |
-| `dist/OMOnewtab-<版本>.zip` | 商店上传备用 / 发给别人加载解压 |
-| `dist/OMOnewtab.pem` | 签名私钥，**必须保管**，决定扩展 ID |
+| `dist/OMOnewtab-<版本>/` | 仅含运行时文件的暂存目录，可直接「加载解压的扩展」 |
+| `dist/OMOnewtab-<版本>.zip` | 商店上传 / 发给别人解压后加载 |
 
 要点：
 
 - zip 根目录直接就是 `manifest.json`，只含运行时文件（`manifest.json`、`newtab.html`、`newtab.js`、`style.css`、`icons/`、`fonts/`），README、docs、tools 不进包
-- 当前这台机器私钥对应的扩展 ID：`ancbfphojofebmeeaddpcmfocicoelgp`（随 pem 走，换电脑重新打包会变）
-- **同一个 `.pem` + 更高的 `version`** 重新打包才会被浏览器当成"升级"；换了 pem 就是另一个扩展，会并排装出第二个
-- 私钥一旦泄露，别人可以给你的 ID 签一个更新包；不要提交明文到仓库（`*.pem` 已在 `.gitignore` 中）
 
-## 签名私钥（.pem）与更新方式
+## 改完代码怎么生效
 
-`.pem` 决定扩展 ID：同一个 pem + 更高的 `version` 重新打包，浏览器才会当成"升级"；换了 pem 就是另一个扩展。
+- 只改了 JS/CSS/HTML：新开一个标签页（或 Ctrl+R）即可，解压扩展的页面文件是直接从磁盘读的
+- 改了 `manifest.json`（权限 / 配置）：到 `edge://extensions` 点扩展卡片上的「重新加载」，再新开标签页
+- 右下角的 `BUILD` 标记用来确认当前浏览器跑的是哪一版代码
 
-**当前的选择：不长期固定扩展 ID。** 只给自己几台电脑用、更新频率低，重装那两步的麻烦可以接受，所以仓库里不再保存私钥备份。
+## 怎么装到另一台电脑
 
-- 本机 `dist/OMOnewtab.pem` 还在时，`build.ps1` 会自动复用它 → 这台电脑上依旧是"原地升级"
-- 换电脑或删掉 pem 后，下次打包会生成新 pem（扩展 ID 随之改变），此时**先卸载旧版再装**新 crx
-- 卸载只清除扩展自己的偏好（「分组 / 平铺」「排序」两项回到默认），**书签是浏览器数据，不受影响**
-
-更新步骤：
-
-1. `pwsh -File tools\build.ps1` 打包（产物在 `dist/` 与 `release/`）
-2. 打开 `edge://extensions`，若新 crx 的 ID 与在装版本不同：先点「移除」卸掉旧版
-3. 把新 crx 拖进页面 → 「添加扩展」→ 进「详细信息」打开「设为新标签页替代」
-
-**哪天想改回"固定 ID"**：把一份 `OMOnewtab.pem` 放到 `dist/` 下，`build.ps1` 见到它就会用 `--pack-extension-key` 复用；私钥放密码管理器附件或离线介质，别提交明文（`*.pem` 仍被 `.gitignore` 忽略）。
-
-**退役这台电脑前**：
-
-- [ ] GitHub 仓库 Settings → Deploy keys 删掉这台机器的 key（本机 `~/.ssh/id_ed25519` 没有口令，文件被拿走就能推这个仓库）
-- [ ] 删掉 `dist/`（里面有安装包和本机私钥）
-- [ ] 清空 Windows 凭据管理器里与 GitHub 相关的条目（如有）
-
-## 安装 crx 的现实情况
-
-- **双击 `.crx` 不会安装**：从 Chrome 75 / 对应版本的 Edge 起，浏览器直接拒绝本地 crx 安装
-- 可行做法一：打开 `edge://extensions` → 开开发人员模式 → 把 crx 拖进页面
-- 可行做法二：企业策略 `ExtensionSettings` / `ExtensionInstallForcelist` 指向 crx（内网/域环境）
-- 结论：**只给自己用时，解压目录比 crx 更省事**，crx 的价值主要在内部分发
-
-## 怎么把 crx 装到另一台电脑
-
-1. 在这台电脑上 `pwsh -File tools\build.ps1`，把生成的 `release/OMOnewtab-<版本>.crx` 提交并 push
-2. 在另一台电脑打开仓库的 `release/` 目录 → 点文件 → 右上角 **Download raw file** 存到本地（仓库是私有的，需先在浏览器登录 GitHub；或直接 `git clone` 后从 `release/` 取文件）
-3. Edge 地址栏进 `edge://extensions` → 打开「开发人员模式」
-4. 把下载的 `.crx` **拖进这个页面** → 弹窗点「添加扩展」
-5. 进扩展「详细信息」→ 打开「设为新标签页替代」
+1. 在新电脑上 `git clone https://github.com/OMOrider/OMOnewtab.git`（或把 `dist/OMOnewtab-<版本>.zip` 拷过去解压）
+2. 打开 `edge://extensions` → 左上角打开「开发人员模式」
+3. 点「加载解压的扩展」→ 选仓库目录（含 `manifest.json` 的那一层）
+4. 在扩展卡片点「详细信息」→ 打开「设为新标签页替代」
 
 注意：
 
-- **双击 `.crx` 不会安装**（Chrome 75 / 对应 Edge 起拒绝本地 crx 双击安装），必须拖进扩展页
-- 同一个 `.pem` 打的包 ID 相同，装新版会**覆盖升级**，不会并排出现两个
-- 企业/域环境可以用策略 `ExtensionSettings` / `ExtensionInstallForcelist` 指向 crx 强制安装
+- 卸载 / 重装只重置「分组 / 平铺」「排序」两项偏好（`localStorage`），**书签是浏览器数据，不受影响**
+- 多台电脑的加载路径可以不同，互不影响
+- 不要在联网盘 / NAS 上双向同步仓库目录：`.git` 被同步会损坏仓库（之前的 `*.sync-conflict-*` 文件就是这么来的）
+
+**退役一台电脑前**：
+
+- [ ] 清掉该机上的 GitHub 凭据（Windows 凭据管理器 / `git credential-manager`）
+- [ ] 删掉 `dist/`（打包产物，可随时重新生成）
 
 ## 可选：上架 Edge 加载项商店（当前不走）
 
@@ -94,7 +73,7 @@ pwsh -File tools\build.ps1 -Version 1.0.2
 
 | 材料 | 规格 | 本项目状态 |
 |---|---|---|
-| 扩展包 | zip，manifest 在根目录 | ✅ `dist/OMOnewtab-1.0.1.zip` |
+| 扩展包 | zip，manifest 在根目录 | ✅ 本地执行 `build.ps1` 生成 |
 | 商店 logo | 300×300 PNG | ✅ `docs/store/logo-300.png` |
 | 小促销图块 | 440×280 PNG | ✅ `docs/store/tile-440x280.png` |
 | 大促销图块 | 1400×560 PNG（可选） | ✅ `docs/store/tile-1400x560.png` |
@@ -163,8 +142,8 @@ OMOnewtab 把新标签页分成两页，用滚轮整页切换。
 3. `pwsh -File tools\build.ps1`
 4. Partner Center 里对该扩展「更新软件包」→ 上传新 zip → 填更新说明 → 提交
 
-### 7. 商店版与自签版的关系
+### 7. 商店版与本地加载版的关系
 
-- 商店版扩展 ID 由微软分配，与本地 `.pem` 无关，两者不能互相覆盖升级
-- 从自签切换到商店版：先删旧的再装商店版；书签数据在浏览器里，不受影响，只有"分组/平铺、排序"这类 `localStorage` 偏好会重置
-- 商店版建议保留 `.pem` 与 `dist/` 目录，方便随时回退到自签版测试
+- 商店版扩展 ID 由微软分配，与本地加载的版本 ID 不同，两者不能互相覆盖升级，会并排装出两个
+- 从本地加载版切到商店版：先在 `edge://extensions` 移除本地那份，再装商店版；书签数据在浏览器里，不受影响，只有"分组/平铺、排序"这类 `localStorage` 偏好会重置
+- 本地加载版建议保留仓库目录，方便随时对照测试

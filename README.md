@@ -78,10 +78,9 @@ OMOnewtab/
 │   ├── PUBLISHING.md   # 打包与上架说明（含商店文案、权限说明）
 │   └── store/          # 商店素材：logo 300、促销图块 440×280 / 1400×560、截图 1280×800
 ├── tools/
-│   ├── build.ps1       # 打包：出 zip（商店用）与自签名 crx
+│   ├── build.ps1       # 打包：出 zip（商店上传 / 分发用）
 │   ├── make_store_assets.py  # 生成商店 logo 与促销图块
 │   └── gen_icons.py    # 重新生成插件图标（一般用不到）
-├── release/            # 打好的 crx 安装包（可直接下载）
 ├── PRIVACY.md          # 隐私说明（商店审核需要）
 ├── .gitattributes      # 换行约定：文本统一 LF
 └── LICENSE             # MIT
@@ -99,21 +98,20 @@ OMOnewtab/
 
 > 注意：如果装了其它新标签页插件，多个覆盖类扩展互斥，最后开启「设为新标签页替代」的那个生效。
 
-## 打包与安装包（crx）
+## 打包（zip）
 
 ```powershell
-pwsh -File tools\build.ps1          # 产出 dist/ 与 release/
+powershell -ExecutionPolicy Bypass -File tools\build.ps1
 ```
 
-- `release/OMOnewtab-<版本>.crx`：自签安装包，**已入库**，可在 GitHub 上直接下载
-- `dist/OMOnewtab-<版本>.zip`：备用（`manifest.json` 在根目录，可加载解压或上传商店）
-- `dist/OMOnewtab.pem`：签名私钥，**别提交、别外传**。留着它下次打包会复用同一扩展 ID；删掉则自动生成新 pem（**新 ID**）
+> 带 `-ExecutionPolicy Bypass` 是因为 Windows 默认执行策略是 `Restricted`；装过 PowerShell 7 的话把 `powershell` 换成 `pwsh`。产物是 `dist/OMOnewtab-<版本>.zip`。
 
-> **更新到新版本时**：若 pem 变了（换了电脑或删了 pem），新 crx 会被当成另一个扩展，需先在 `edge://extensions` 移除旧版再装。卸载只重置「分组 / 平铺」「排序」两项偏好，**书签不受影响**。详见 [docs/PUBLISHING.md](docs/PUBLISHING.md#签名私钥pem与更新方式)。
+- `dist/OMOnewtab-<版本>.zip`：仅含运行时文件，`manifest.json` 在 zip 根目录，可直接上传商店，或解压后加载
+- `dist/` 已被 `.gitignore` 忽略，不入库
 
-**换电脑安装**：拿到 `release/` 里的 crx（`git clone` 后从 `release/` 取，或登录 GitHub 在网页下载）→ 打开 `edge://extensions` → 开「开发人员模式」→ 把 crx 拖进页面 → 「添加扩展」→ 在扩展详情里打开「设为新标签页替代」。
+> **不再提供 `.crx`**：Chromium 137 起（对应 Edge 137+）禁止安装非商店来源的本地 crx，拖进扩展页会提示「此扩展不是来自任何已知来源」并且无法启用。自用、换电脑、发给别人统一走「加载解压的扩展」。
 
-> 双击 crx 不会安装（浏览器已禁用本地 crx 双击安装），必须拖进扩展页。
+**换电脑安装**：`git clone` 本仓库（或解压上面那个 zip）→ 打开 `edge://extensions` → 开「开发人员模式」→ 「加载解压的扩展」→ 选仓库目录 → 在扩展详情里打开「设为新标签页替代」。
 
 以后想上架商店（可选）：素材与流程见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
 
@@ -137,7 +135,7 @@ pwsh -File tools\build.ps1          # 产出 dist/ 与 release/
 - **新标签页还是原来那个**：检查是否装了别的新标签页扩展；覆盖类扩展互斥，最后开启「设为新标签页替代」的那个生效
 - **右下角的 `BUILD` 标记是什么**：确认浏览器当前跑的是哪一版代码，改完代码新开标签页时对照用
 
-## 仓库与安装包
+## 仓库地址
 
 仓库地址：**https://github.com/OMOrider/OMOnewtab**（私有仓库，MIT 许可，仅供本人使用；clone / 下载需 GitHub 登录）
 

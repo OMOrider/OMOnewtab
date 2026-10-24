@@ -1,17 +1,19 @@
-# 打包 OMOnewtab：生成商店上传用的 zip，以及本地/企业分发用的自签名 crx
+# 打包 OMOnewtab：生成商店上传 / 分发给别人用的 zip
 #
 # 用法（在仓库根目录或任意位置）：
-#   pwsh -File tools\build.ps1
-#   pwsh -File tools\build.ps1 -Version 1.0.2
+#   powershell -ExecutionPolicy Bypass -File tools\build.ps1
+#   powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Version 1.0.2
 #
-# 产物（dist/）：
-#   OMOnewtab-<版本>/            仅含运行时文件的暂存目录
-#   OMOnewtab-<版本>.zip         Edge 加载项商店上传用（manifest 位于 zip 根目录）
-#   OMOnewtab-<版本>.crx         自签名包，本地/企业策略分发用
-#   OMOnewtab.pem                签名私钥（可选）：留着下次打包复用它以保持同一扩展 ID；删掉则每次生成新 pem（新 ID）
+#   带 -ExecutionPolicy Bypass 是因为 Windows 默认执行策略为 Restricted；
+#   装过 PowerShell 7 的话把 powershell 换成 pwsh 即可。
 #
-# 注意：dist/ 与 *.pem 已在 .gitignore 中忽略，不要提交私钥。
-#       pem 变了（换电脑 / 删了 pem）就换了扩展 ID，更新时需先卸载旧版再装。
+# 产物（dist/，已被 .gitignore 忽略）：
+#   OMOnewtab-<版本>/            仅含运行时文件的暂存目录，可直接「加载解压的扩展」
+#   OMOnewtab-<版本>.zip         Edge 加载项商店上传 / 发给别人解压后加载（manifest 位于 zip 根目录）
+#
+# 说明：不再生成 .crx。Chromium 137 起（对应 Edge 137+）禁止安装非商店来源的本地 crx，
+#       拖进扩展页只会提示「此扩展不是来自任何已知来源」并且无法启用。
+#       自用与换电脑统一走「加载解压的扩展」：edge://extensions → 开发人员模式 → 加载解压的扩展。
 
 param(
     [string]$Version = ''
@@ -28,7 +30,6 @@ $dist  = Join-Path $root 'dist'
 $name  = "OMOnewtab-$Version"
 $stage = Join-Path $dist $name
 $zip   = Join-Path $dist "$name.zip"
-$pem   = Join-Path $dist 'OMOnewtab.pem'
 
 Write-Host "== 打包 OMOnewtab $Version ==" -ForegroundColor Cyan
 
@@ -45,53 +46,20 @@ foreach ($item in $items) {
 }
 Write-Host ("   已复制 {0} 项运行时文件" -f $items.Count)
 
-# 3. zip（商店上传用）
+# 3. zip（商店上传 / 分发给别人）
+#    用 .NET 的 ZipFile 而不是 Compress-Archive：后者会写进度条，在部分受限终端里
+#    抛「读取控制台输出缓冲区时出现 Win32 内部错误」，且失败时不留提示。
 if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::CreateFromDirectory(
+    $stage,
+    $zip,
+    [System.IO.Compression.CompressionLevel]::Optimal,
+    $false)   # $false = 不把版本目录本身打进 zip，manifest.json 位于 zip 根目录
+
 $zipKb = [math]::Round((Get-Item $zip).Length / 1KB, 1)
 Write-Host "   zip : $zip ($zipKb KB)" -ForegroundColor Green
 
-# 4. crx（自签名，用本机 Edge 打包）
-$edge = @(
-    'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
-    'C:\Program Files\Microsoft\Edge\Application\msedge.exe'
-) | Where-Object { Test-Path $_ } | Select-Object -First 1
-
-if (-not $edge) {
-    Write-Warning '没找到 msedge.exe，跳过 crx（zip 仍然可用）'
-} else {
-    $packArgs = @("--pack-extension=$stage", '--no-message-box')
-    if (Test-Path $pem) {
-        $packArgs += "--pack-extension-key=$pem"
-        Write-Host '   复用已有签名私钥（扩展 ID 保持不变）'
-    } else {
-        Write-Host '   首次打包：将生成新的签名私钥 OMOnewtab.pem'
-    }
-    & $edge @packArgs | Out-Null
-    Start-Sleep -Milliseconds 500
-
-    $crxSrc = "$stage.crx"
-    $pemSrc = "$stage.pem"
-    if (Test-Path $crxSrc) {
-        Move-Item $crxSrc (Join-Path $dist "$name.crx") -Force
-        Write-Host "   crx : $(Join-Path $dist "$name.crx")" -ForegroundColor Green
-    } else {
-        Write-Warning "Edge 没有产出 crx（$crxSrc 不存在）"
-    }
-    if (Test-Path $pemSrc) {
-        if (Test-Path $pem) { Remove-Item $pemSrc -Force }
-        else { Move-Item $pemSrc $pem -Force; Write-Host "   pem : $pem（请备份，勿提交）" -ForegroundColor Yellow }
-    }
-}
-
-# 5. 入库副本：release/ 下保留可直接下载的 crx（dist/ 本身不入库）
-$release = Join-Path $root 'release'
-$crx = Join-Path $dist "$name.crx"
-if (Test-Path $crx) {
-    New-Item -ItemType Directory -Path $release -Force | Out-Null
-    Copy-Item $crx (Join-Path $release "$name.crx") -Force
-    Write-Host "   release: $(Join-Path $release "$name.crx")" -ForegroundColor Green
-}
-
 Write-Host ''
 Write-Host "打包完成：$dist" -ForegroundColor Cyan
+Write-Host ("本地安装：edge://extensions → 开发人员模式 → 加载解压的扩展 → 选 {0}" -f $stage) -ForegroundColor DarkGray
