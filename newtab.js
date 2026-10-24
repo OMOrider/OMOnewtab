@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261024-7';
+const BUILD = '20261024-8';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -985,15 +985,17 @@ function setupPageNav() {
 
     const onPriv = currentPage() === 'pagePrivate';   // 当前是否在私人页（用于侧边栏水平带判定）
 
-    // 可滚动容器（侧边栏/收藏列表等）该方向还能滚 → 交给容器自己滚，不翻页
+    // 可滚动容器（侧边栏/收藏列表/工作工具列表）该方向还能滚 → 交给容器自己滚，不翻页
     const scrollable = firstScrollable(e.target);
     if (scrollable) {
       const canUp = scrollable.scrollTop > 0 && e.deltaY < 0;
       const canDown = scrollable.scrollTop < scrollable.scrollHeight - scrollable.clientHeight - 1 && e.deltaY > 0;
       if (canUp || canDown) { return; }
+      // 滚到头就停住：列表内部的滚动不该顺带把整页翻走（工作页工具列表同理）
       if (scrollable.closest('.page-private .col-left') ||
           scrollable.closest('.page-private .bm-list') ||
-          scrollable.closest('.page-private .col-right')) {
+          scrollable.closest('.page-private .col-right') ||
+          scrollable.closest('#workTools')) {
         e.preventDefault();   // 禁止滚动链
         return;
       }

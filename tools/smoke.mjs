@@ -275,6 +275,7 @@ check('#workTools 是滚动容器',
 check('#workTools 在 flex 列里可收缩',
   /\.page-work #workTools\s*\{[^}]*flex:\s*1 1 auto[\s\S]{0,120}?min-height:\s*0/.test(css));
 check('#workTools 有可见滚动条样式', /#workTools::-webkit-scrollbar\s*\{\s*width:\s*6px/.test(css));
+check('工具列表滚到头不翻页', /scrollable\.closest\('#workTools'\)/.test(code));
 
 console.log(fail.length ? '\n失败: ' + fail.join(', ') : '\n全部通过');
 process.exit(fail.length ? 1 : 0);
