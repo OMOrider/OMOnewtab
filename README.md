@@ -146,6 +146,7 @@ git clone https://github.com/OMOrider/OMOnewtab.git
 不需要编译，clone 后直接按「在 Edge 中安装」加载该目录即可；也可以在仓库页面 `Code → Download ZIP`，解压后加载。
 
 ## 版本记录
+- **1.0.2**（2026-10-24）：移除 crx 打包与仓库内安装包（Chromium 137 起禁止安装非商店来源的本地 crx）；`tools/build.ps1` 只产出 zip；安装方式统一为「加载解压的扩展」；`BUILD` 标记更新
 - **1.0.1**（2026-10-24）：补 `LICENSE`（MIT）与 `.gitattributes`；README 修正（目录名、多机同步方案、favicon 降级说明、补界面截图）；`.gitignore` 忽略云盘冲突副本；`BUILD` 标记更新；新增打包脚本 `tools/build.ps1`、商店素材与 `docs/PUBLISHING.md`、`PRIVACY.md`；`manifest` 补 `minimum_chrome_version: 102`
 - **1.0.0**（2026-08）：首个可用版本——双页布局、收藏夹增删改/拖放/多选、工具 A/B/C 同步、最近添加
 
