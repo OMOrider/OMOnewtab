@@ -82,6 +82,7 @@ OMOnewtab/
 │   ├── make_store_assets.py  # 生成商店 logo 与促销图块
 │   └── gen_icons.py    # 重新生成插件图标（一般用不到）
 ├── release/            # 打好的 crx 安装包（可直接下载）
+├── keys/               # 签名私钥的加密备份（口令在密码管理器里）
 ├── PRIVACY.md          # 隐私说明（商店审核需要）
 ├── .gitattributes      # 换行约定：文本统一 LF
 └── LICENSE             # MIT

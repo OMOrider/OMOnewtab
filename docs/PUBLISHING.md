@@ -43,34 +43,35 @@ pwsh -File tools\build.ps1 -Version 1.0.2
 2. 加密后提交进仓库（推荐，见下）
 3. 离线介质（U 盘）——不要放明文到同步盘或公开网盘
 
-**加密入库（推荐）**：
+**加密入库（已采用）**：仓库里的 `keys/OMOnewtab.pem.enc` 就是加密副本，算法 AES-256-CBC + PBKDF2（60 万次迭代，随机盐），口令只存在密码管理器里。
+
+愿意自己再生成一份的话（换口令同理）：
 
 ```powershell
-# 在仓库根目录执行，按提示输入两次口令
-# gpg 由 Git for Windows 自带，若系统 PATH 里没有，用下面这行指定（默认就在这个位置）
-$gpg = "$env:ProgramFiles\Git\usr\bin\gpg.exe"
-
-New-Item -ItemType Directory keys -Force | Out-Null
-& $gpg -c --cipher-algo AES256 --s2k-digest-algo SHA512 -o keys/OMOnewtab.pem.gpg dist/OMOnewtab.pem
-git add keys/OMOnewtab.pem.gpg
-git commit -m "备份签名私钥（GPG 对称加密）"
-git push
+cd D:\OMOnewtab
+$openssl = "$env:ProgramFiles\Git\usr\bin\openssl.exe"
+& $openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in dist/OMOnewtab.pem -out keys/OMOnewtab.pem.enc
+git add keys/OMOnewtab.pem.enc; git commit -m "重加密签名私钥"; git push
 ```
 
 - 口令存进密码管理器，**不要**写进仓库、Issue 或任何聊天记录
-- `keys/*.gpg` 入库，`*.pem` 仍被忽略 → 明文私钥永远不进 git；即使仓库以后转公开，泄露的只是密文
+- `keys/*.enc` 入库，`*.pem` 仍被忽略 → 明文私钥永远不进 git；即使仓库以后转公开，泄露的只是密文
 - 忘了口令等于没备份，建议把口令和备份放在两处不同的地方
+- 不想用 openssl 的话，GPG 对称加密（`gpg -c --cipher-algo AES256`）同样可以，解密时换成 `gpg -d` 即可
 
 **新电脑恢复**：
 
 ```powershell
 git clone git@github.com:OMOrider/OMOnewtab.git
 cd OMOnewtab
-$gpg = "$env:ProgramFiles\Git\usr\bin\gpg.exe"   # 系统 PATH 里有 gpg 时可省略
 New-Item -ItemType Directory dist -Force | Out-Null
-& $gpg -d -o dist/OMOnewtab.pem keys/OMOnewtab.pem.gpg   # 输入口令
-pwsh -File tools\build.ps1                               # 产出同 ID 的 crx
+$openssl = "$env:ProgramFiles\Git\usr\bin\openssl.exe"
+& $openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in keys/OMOnewtab.pem.enc -out dist/OMOnewtab.pem
+# 提示口令时输入；校验 Get-FileHash dist/OMOnewtab.pem 应为 1C9940D3…
+pwsh -File tools\build.ps1    # 产出同 ID 的 crx
 ```
+
+详见 [`keys/README.md`](../keys/README.md)。
 
 **退役这台电脑前**：
 
