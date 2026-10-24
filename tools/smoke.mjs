@@ -257,5 +257,15 @@ check('isRootId 判定', t.isRootId('1') && !t.isRootId('11'));
 check('style.css 没有 .wrap 死规则', !/\.wrap\s*\{/.test(css));
 check('newtab.js 没有 scrollSnapType', !code.includes('scrollSnapType'));
 
+// —— 响应式：断点必须真的能覆盖到（历史上 @media 里的 .cols 被 .page-work .cols 的优先级压掉过）——
+const hasMq = (q) => css.includes('@media (' + q + ')');
+check('时钟字号随视口缩放', /\.clock\s*\{[^}]*font-size:\s*var\(--clock\)/.test(css));
+check('三栏宽度用 --side-w', /\.page-work \.cols\s*\{[^}]*var\(--side-w\)/.test(css));
+check('有窄屏断点 1200px', hasMq('max-width: 1200px'));
+check('有窄屏断点 880px', hasMq('max-width: 880px'));
+check('有矮屏断点 820px', hasMq('max-height: 820px'));
+check('窄屏断点里工作页收成一栏',
+  /@media \(max-width: 1200px\)[\s\S]*?\.page-work \.cols\s*\{[^}]*minmax\(0, 1fr\)/.test(css));
+
 console.log(fail.length ? '\n失败: ' + fail.join(', ') : '\n全部通过');
 process.exit(fail.length ? 1 : 0);

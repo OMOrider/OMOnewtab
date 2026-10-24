@@ -22,6 +22,12 @@ button, input, select { font-family: inherit; }
   --primary-hover: #0c447c;
   --danger: #a32d2d;
   --radius: 12px;
+
+  /* 响应式尺寸：随视口宽高一起缩放，避免小窗口/1080p 缩放时内容溢出 */
+  --pad-y: clamp(40px, 9vh, 88px);                       /* 私人页上下留白 */
+  --side-w: clamp(168px, 15vw, 260px);                   /* 左右侧栏宽度 */
+  --gap: clamp(16px, 2vw, 32px);                         /* 三栏间距 */
+  --clock: clamp(36px, min(7vw, 9.4vh), 76px);           /* 时钟字号 */
 }
 
 html, body {
@@ -44,7 +50,8 @@ body {
 .clock {
   font-family: "PuHuiClock", "Maple Mono NF CN", "Segoe UI",
                "Microsoft YaHei", sans-serif;
-  font-size: 76px;
+  font-size: var(--clock);
+  line-height: 1.12;
   font-weight: 600;
   letter-spacing: 1px;
   font-variant-numeric: tabular-nums;
@@ -52,7 +59,7 @@ body {
 }
 
 .date {
-  margin-top: 10px;
+  margin-top: clamp(4px, 1vh, 10px);
   font-size: 16px;
   color: var(--text-sub);
 }
@@ -61,15 +68,15 @@ body {
   position: relative;
   width: 100%;
   max-width: 600px;
-  margin: 22px auto 24px;
+  margin: clamp(12px, 2.4vh, 22px) auto clamp(12px, 2.6vh, 24px);
 }
 
 .search {
   display: block;
   width: 100%;
-  height: 52px;
+  height: clamp(44px, 6.6vh, 52px);
   padding: 0 48px 0 46px;
-  font-size: 17px;
+  font-size: clamp(15px, 1.4vh + 10px, 17px);
   border: 1px solid var(--border);
   border-radius: 22px;
   background: var(--card);
@@ -158,7 +165,7 @@ body {
 
 /* 私人页收藏列表：独立滚动容器（页内滚动，滚到头才翻页） */
 .page-private .bm-list {
-  max-height: calc(100vh - 320px);
+  max-height: calc(100vh - var(--pad-y) * 2 - 116px);
   overflow-y: auto;
   scrollbar-width: none;
   padding-right: 2px;
@@ -523,16 +530,16 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 .page-inner {
   width: 100%;
   max-width: 760px;
-  padding: 64px 24px 88px;
+  padding: clamp(32px, 8vh, 64px) clamp(16px, 5vw, 24px) 88px;
 }
 
 /* 工作页：三栏对称布局，中间内容居中 */
 .page-work .page-inner {
   max-width: none;
   /* 顶部留白自适应视口高度（原垂直居中的近似效果），但内容不再因高度变化而整体移动 */
-  padding: clamp(64px, 13vh, 200px) 64px 88px;
+  padding: clamp(28px, 10vh, 140px) clamp(16px, 5vw, 64px) clamp(56px, 8vh, 88px);
 }
-.page-work .cols { grid-template-columns: 260px minmax(0, 1fr) 260px; }
+.page-work .cols { grid-template-columns: var(--side-w) minmax(0, 1fr) var(--side-w); }
 .page-work .col-main {
   max-width: 760px;
   margin: 0 auto;              /* 时钟/搜索/工具在中间轨道内居中 */
@@ -542,9 +549,9 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 /* 私人页：通栏布局，工具B 贴屏幕左侧，收藏夹在剩余空间居中 */
 .page-private .page-inner {
   max-width: none;
-  padding: 88px 28px 88px 28px;   /* 左右对称留白 */
+  padding: var(--pad-y) clamp(16px, 3vw, 28px);   /* 左右对称留白 */
 }
-.page-private .cols { grid-template-columns: 260px minmax(0, 1fr) 260px; }   /* 左右对称，中间轨道居中 */
+.page-private .cols { grid-template-columns: var(--side-w) minmax(0, 1fr) var(--side-w); }   /* 左右对称，中间轨道居中 */
 .page-private .col-main {
   max-width: 760px;
   margin: 0 auto;           /* 收藏夹列表在中间轨道内居中 */
@@ -556,42 +563,35 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
  * 子区块 flex-basis 0 会反向把内容高度算成 0，整列塌陷 */
 .page-private .col-left {
   position: sticky;
-  top: 88px;
-  height: calc(100vh - 176px);   /* 上下各留 88/88px 内边距 */
+  top: var(--pad-y);
+  height: calc(100vh - var(--pad-y) * 2);   /* 上下各留一个 --pad-y 内边距 */
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-/* 独立区块：均分高度、各自滚动 + 底部渐隐 */
+/* 独立区块：按内容高度排列（内容多时各自滚动），不再均分整列高度 */
 .page-private .col-left .side-block {
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-height: 0;
+  max-height: calc(50% - 6px);
   overflow-y: auto;
   scrollbar-width: none;
   padding-right: 2px;
-  -webkit-mask-image: linear-gradient(to bottom,
-      #000 0, #000 calc(100% - 26px), transparent 100%);
-  mask-image: linear-gradient(to bottom,
-      #000 0, #000 calc(100% - 26px), transparent 100%);
 }
 
 .page-private .col-left .side-block::-webkit-scrollbar { display: none; }
 
 .page-private .col-left::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 
-/* 右侧栏：与左侧对称——粘在视口内、内容超出时栏内独立滚动 + 底部渐隐 */
+/* 右侧栏：与左侧对称——粘在视口内、内容超出时栏内独立滚动 */
 .page-private .col-right {
   position: sticky;
-  top: 88px;
-  max-height: calc(100vh - 176px);
+  top: var(--pad-y);
+  max-height: calc(100vh - var(--pad-y) * 2);
   overflow-y: auto;
   scrollbar-width: none;
   padding-right: 2px;
-  -webkit-mask-image: linear-gradient(to bottom,
-      #000 0, #000 calc(100% - 26px), transparent 100%);
-  mask-image: linear-gradient(to bottom,
-      #000 0, #000 calc(100% - 26px), transparent 100%);
 }
 
 .page-private .col-right::-webkit-scrollbar { display: none; }
@@ -614,7 +614,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 
 /* 搜索框锚点：工作页/私人页各一个等高占位，搜索框在两者之间飞行 */
 .search-anchor {
-  height: 98px;
+  height: clamp(60px, 11vh, 98px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -711,9 +711,50 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   opacity: 0.8;
 }
 
-@media (max-width: 860px) {
-  .cols { grid-template-columns: 1fr; gap: 18px; }
-  .page-work { align-items: flex-start; }
+/* ===== 响应式：窄屏 ===== */
+/* 1200px 以下：工作页两侧空列折叠、让内容占满；私人页的「最近添加」移到列表下方 */
+@media (max-width: 1200px) {
+  .page-work .cols { grid-template-columns: minmax(0, 1fr); }
+  .page-private .cols {
+    grid-template-columns: var(--side-w) minmax(0, 1fr);
+    grid-template-areas: "left main" "right right";
+  }
+  .page-private .col-left { grid-area: left; }
+  .page-private .col-main { grid-area: main; }
+  .page-private .col-right {
+    grid-area: right;
+    position: static;
+    max-height: none;
+    overflow: visible;
+    margin-top: 10px;
+  }
+  .page-private .col-right .tool-head { position: static; }
+  .page-private .col-right .tool-list { max-width: none; }
+}
+
+/* 880px 以下：单栏堆叠，工具B/工具C 变成并排两块置顶 */
+@media (max-width: 880px) {
+  .page-private .cols {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "left" "main" "right";
+    gap: 14px;
+  }
+  .page-private .col-left {
+    position: static;
+    height: auto;
+    flex-direction: row;
+    gap: 14px;
+  }
+  .page-private .col-left .side-block {
+    flex: 1 1 0;
+    max-height: none;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .page-private .bm-list { max-height: none; }
+  .page-work .col-main,
+  .page-private .col-main { max-width: none; }
 }
 
 /* 工作工具（列表形式：小图标 + 名称，与收藏夹风格一致） */
@@ -825,4 +866,21 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   user-select: none;
   z-index: 800;
   pointer-events: none;
+}
+
+/* ===== 响应式：矮窗口（1080p 开了缩放、或窗口拉矮时） ===== */
+@media (max-height: 820px) {
+  .tool-item { padding: 5px 12px; }
+  .tool-tile { width: 34px; height: 34px; border-radius: 10px; font-size: 16px; }
+  .tool-tile.tile-img img { width: 20px; height: 20px; }
+  .tool-head { margin: 6px 4px 8px; }
+  .page-work .page-inner { padding-bottom: 64px; }
+  .page-dots { bottom: 8px; }
+}
+
+@media (max-height: 640px) {
+  .tool-item { padding: 3px 12px; }
+  .tool-tile { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; }
+  .tool-head { margin: 2px 4px 6px; }
+  .date { font-size: 14px; }
 }
