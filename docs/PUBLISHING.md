@@ -31,7 +31,49 @@ pwsh -File tools\build.ps1 -Version 1.0.2
 - zip 根目录直接就是 `manifest.json`，只含运行时文件（`manifest.json`、`newtab.html`、`newtab.js`、`style.css`、`icons/`、`fonts/`），README、docs、tools 不进包
 - 当前自签名私钥对应的扩展 ID：`ancbfphojofebmeeaddpcmfocicoelgp`
 - **同一个 `.pem` + 更高的 `version`** 重新打包才会被浏览器当成"升级"；换了 pem 就是另一个扩展，会并排装出第二个
-- 私钥一旦泄露，别人可以给你的 ID 签一个更新包；不要提交到仓库（已在 `.gitignore` 中）
+- 私钥一旦泄露，别人可以给你的 ID 签一个更新包；不要提交明文到仓库（`*.pem` 已在 `.gitignore` 中）
+
+## 私钥 `.pem` 的备份与迁移
+
+**为什么必须备份**：`.pem` 决定扩展 ID（当前 `ancbfphojofebmeeaddpcmfocicoelgp`）。它在 `.gitignore` 里，只存在于本机 `dist/` 一个地方——机器退役、重装系统、`dist/` 被清空，就等于再也发不出"升级包"（换新 pem 打包会变成另一个扩展，几台电脑上并排出现两个）。
+
+**三个副本，至少做到前两条**：
+
+1. 密码管理器附件（Bitwarden / 1Password / KeePassXC）
+2. 加密后提交进仓库（推荐，见下）
+3. 离线介质（U 盘）——不要放明文到同步盘或公开网盘
+
+**加密入库（推荐）**：
+
+```powershell
+# 在仓库根目录执行，按提示输入两次口令
+New-Item -ItemType Directory keys -Force | Out-Null
+gpg -c --cipher-algo AES256 --s2k-digest-algo SHA512 -o keys/OMOnewtab.pem.gpg dist/OMOnewtab.pem
+git add keys/OMOnewtab.pem.gpg
+git commit -m "备份签名私钥（GPG 对称加密）"
+git push
+```
+
+- 口令存进密码管理器，**不要**写进仓库、Issue 或任何聊天记录
+- `keys/*.gpg` 入库，`*.pem` 仍被忽略 → 明文私钥永远不进 git；即使仓库以后转公开，泄露的只是密文
+- 忘了口令等于没备份，建议把口令和备份放在两处不同的地方
+
+**新电脑恢复**：
+
+```powershell
+git clone git@github.com:OMOrider/OMOnewtab.git
+cd OMOnewtab
+New-Item -ItemType Directory dist -Force | Out-Null
+gpg -d -o dist/OMOnewtab.pem keys/OMOnewtab.pem.gpg   # 输入口令
+pwsh -File tools\build.ps1                            # 产出同 ID 的 crx
+```
+
+**退役这台电脑前**：
+
+- [ ] pem 已备份，并且**实际验证过**能解密 / 能打开
+- [ ] GitHub 仓库 Settings → Deploy keys 删掉这台机器的 key（本机 `~/.ssh/id_ed25519` 没有口令，文件被拿走就能推这个仓库）
+- [ ] 删掉 `dist/`（里面是明文私钥和安装包）
+- [ ] 清空 Windows 凭据管理器里与 GitHub 相关的条目（如有）
 
 ## 安装 crx 的现实情况
 
