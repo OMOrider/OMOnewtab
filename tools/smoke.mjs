@@ -267,5 +267,14 @@ check('有矮屏断点 820px', hasMq('max-height: 820px'));
 check('窄屏断点里工作页收成一栏',
   /@media \(max-width: 1200px\)[\s\S]*?\.page-work \.cols\s*\{[^}]*minmax\(0, 1fr\)/.test(css));
 
+// —— 工作页工具列表：列高受限、列表自己滚动（小窗口里靠后的工具要能滚到）——
+check('工作页列高按视口计算',
+  /\.page-work \.col-main\s*\{[^}]*max-height:\s*calc\(100vh/.test(css));
+check('#workTools 是滚动容器',
+  /\.page-work #workTools\s*\{[^}]*overflow-y:\s*auto/.test(css));
+check('#workTools 在 flex 列里可收缩',
+  /\.page-work #workTools\s*\{[^}]*flex:\s*1 1 auto[\s\S]{0,120}?min-height:\s*0/.test(css));
+check('#workTools 有可见滚动条样式', /#workTools::-webkit-scrollbar\s*\{\s*width:\s*6px/.test(css));
+
 console.log(fail.length ? '\n失败: ' + fail.join(', ') : '\n全部通过');
 process.exit(fail.length ? 1 : 0);
