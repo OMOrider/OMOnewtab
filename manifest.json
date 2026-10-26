@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OMOnewtab",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "紧凑收藏夹列表 + 搜索 + 时钟，直接管理浏览器原生收藏夹",
   "minimum_chrome_version": "102",
   "icons": {
@@ -12,5 +12,8 @@
   "chrome_url_overrides": {
     "newtab": "newtab.html"
   },
-  "permissions": ["bookmarks", "favicon"]
+  "permissions": [
+    "bookmarks",
+    "favicon"
+  ]
 }

@@ -141,7 +141,8 @@ vm.runInContext(code + `
 ;globalThis.__t = {
   BUILD, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid,
   enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel,
-  renderTree, isRootId, sortFlatItems, setSortMode, updateClock
+  renderTree, isRootId, sortFlatItems, setSortMode, updateClock,
+  barToolFolders, resolveToolFolder, toolFolderHint
 };`, sandbox);
 
 const tick = () => new Promise(r => setImmediate(r));
@@ -284,6 +285,29 @@ check('工作页仍有搜索框', /id="searchWrap"/.test(html));
 check('代码不再搬运搜索框', !/syncSearchAnchor|syncSearchToCurrentPage/.test(code));
 check('私人页标题栏顶对齐（12px 上内边距）',
   /\.page-private \.list-head\s*\{[^}]*padding-top:\s*12px/.test(css));
+
+// —— 工具文件夹：名字优先、位置兜底（TOOL_SOURCE = 'auto'）——
+const toolTree = [{ id: '0', title: '', children: [
+  { id: '1', title: '书签栏', children: [
+    { id: 'e1', title: '空文件夹', index: 0, children: [] },
+    { id: 'f2', title: '工具B', index: 3, children: [{ id: 'a2', title: 'Z', url: 'https://z.com/' }] },
+    { id: 'f1', title: '前端', index: 1, children: [{ id: 'a1', title: 'X', url: 'https://x.com/' }] },
+    { id: 'bm', title: '直接书签', index: 2, url: 'https://y.com/' },
+    { id: 'f3', title: '第三个', index: 4, children: [{ id: 'a3', title: 'W', url: 'https://w.com/' }] },
+  ] },
+  { id: '2', title: '其他书签', children: [] },
+] }];
+const toolRoot = toolTree[0];
+const barFolders = t.barToolFolders(toolRoot);
+check('位置兜底跳过空文件夹与书签', barFolders.map(f => f.id).join(',') === 'f1,f2,f3', barFolders.map(f => f.id).join(','));
+check('名字优先：命中「工具B」', t.resolveToolFolder('工具B', 0, toolRoot).id === 'f2');
+check('名字没命中时按位置取第 1 个', t.resolveToolFolder('桌面上没有', 0, toolRoot).id === 'f1');
+check('位置兜底：第 3 个存在', t.resolveToolFolder('工具C', 2, toolRoot).id === 'f3');
+check('位置兜底：越界返回 null', t.resolveToolFolder('工具D', 3, toolRoot) === null);
+check('空态提示：找到但没书签', t.toolFolderHint('工具B', 1, { title: '空文件夹', children: [] }).includes('还没有书签'));
+check('空态提示：没找到时说明第几个', t.toolFolderHint('工具B', 1, null).includes('第 2 个'));
+check('TOOL_SOURCE 默认 auto', /const TOOL_SOURCE = 'auto'/.test(code));
+check('私人页两块标题可写入真实文件夹名', /id="privateToolsCTitle"/.test(html) && /privateToolsTitle/.test(html));
 
 console.log(fail.length ? '\n失败: ' + fail.join(', ') : '\n全部通过');
 process.exit(fail.length ? 1 : 0);

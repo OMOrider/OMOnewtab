@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261024-9';
+const BUILD = '20261026-10';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -50,6 +50,13 @@ const PRIVATE_FOLDER = '工具B';
 
 /* 私人页左侧栏第二块（工具B 下方）同步的收藏夹名称 */
 const TOOLC_FOLDER = '工具C';
+
+/* 工具来源策略：
+ * 'auto'     —— 先按上面的名字找，找不到再取书签栏里第 1/2/3 个「有书签」的文件夹
+ * 'name'     —— 只按名字找（找不到就回退：工作页用内置列表，私人页显示提示）
+ * 'position' —— 只按位置取前三个文件夹，忽略名字
+ * 位置兜底只看「书签栏」（书签栏 id '1'）的直接子文件夹，并按它们在收藏夹里的显示顺序。 */
+const TOOL_SOURCE = 'auto';
 
 /* ---------- SVG 图标（静态标记，无内联脚本） ---------- */
 const SVG = {
@@ -768,53 +775,83 @@ function findFolder(node, name) {
   return null;
 }
 
+/* 书签栏（id '1'）的直接子文件夹，按显示顺序，只保留至少含一个书签的 */
+function barToolFolders(root) {
+  const bar = findNodeById(root || bookmarksTree, '1');
+  if (!bar || !bar.children) return [];
+  return bar.children
+    .filter(c => !c.url && (c.children || []).some(x => x.url))
+    .sort((a, b) => (Number(a.index) || 0) - (Number(b.index) || 0));
+}
+
+/* 取第 slot 个工具文件夹：名字优先、位置兜底 */
+function resolveToolFolder(name, slot, root) {
+  const tree = root || bookmarksTree;
+  if (TOOL_SOURCE !== 'position') {
+    const byName = findFolder(tree, name);
+    if (byName) return byName;
+  }
+  if (TOOL_SOURCE !== 'name') return barToolFolders(tree)[slot] || null;
+  return null;
+}
+
+/* 面板空态提示：区分「没找到文件夹」和「文件夹里没有书签」 */
+function toolFolderHint(name, slot, folder) {
+  if (folder) return '「' + (folder.title || name) + '」里还没有书签';
+  return TOOL_SOURCE === 'name'
+    ? '未找到「' + name + '」文件夹'
+    : '书签栏里还没有第 ' + (slot + 1) + ' 个带书签的文件夹';
+}
+
 function renderWorkFolder() {
   const grid = el('workTools');
   if (!bookmarksTree) {
     loadTree().then(renderWorkFolder);
     return;
   }
-  const folder = findFolder(bookmarksTree, WORK_FOLDER);
+  const folder = resolveToolFolder(WORK_FOLDER, 0);
   const items = folder && folder.children ? folder.children.filter(c => c.url) : [];
   if (!items.length) { renderWorkTools(); return; }   // 文件夹不存在/为空 → 回退固定列表
   grid.innerHTML = '';
   items.forEach(c => grid.appendChild(makeSyncCard(c)));
 }
 
-/* 私人页左侧栏：同步收藏夹「工具B」，找不到时显示提示 */
+/* 私人页左侧栏：同步第一个工具文件夹，找不到时显示提示 */
 function renderPrivateFolder() {
   const box = el('privateTools');
   if (!bookmarksTree) {
     loadTree().then(renderPrivateFolder);
     return;
   }
-  const folder = findFolder(bookmarksTree, PRIVATE_FOLDER);
+  const folder = resolveToolFolder(PRIVATE_FOLDER, 1);
   const items = folder && folder.children ? folder.children.filter(c => c.url) : [];
+  el('privateToolsTitle').textContent = folder ? (folder.title || PRIVATE_FOLDER) : PRIVATE_FOLDER;
   box.innerHTML = '';
   if (!items.length) {
     const hint = document.createElement('div');
     hint.className = 'empty-hint side';
-    hint.textContent = '未找到「' + PRIVATE_FOLDER + '」文件夹';
+    hint.textContent = toolFolderHint(PRIVATE_FOLDER, 1, folder);
     box.appendChild(hint);
     return;
   }
   items.forEach(c => box.appendChild(makeSyncCard(c)));
 }
 
-/* 私人页左侧栏：工具B 下方第二块，同步收藏夹「工具C」 */
+/* 私人页左侧栏：第二块，同步第二个工具文件夹 */
 function renderPrivateFolderC() {
   const box = el('privateToolsC');
   if (!bookmarksTree) {
     loadTree().then(renderPrivateFolderC);
     return;
   }
-  const folder = findFolder(bookmarksTree, TOOLC_FOLDER);
+  const folder = resolveToolFolder(TOOLC_FOLDER, 2);
   const items = folder && folder.children ? folder.children.filter(c => c.url) : [];
+  el('privateToolsCTitle').textContent = folder ? (folder.title || TOOLC_FOLDER) : TOOLC_FOLDER;
   box.innerHTML = '';
   if (!items.length) {
     const hint = document.createElement('div');
     hint.className = 'empty-hint side';
-    hint.textContent = '未找到「' + TOOLC_FOLDER + '」文件夹';
+    hint.textContent = toolFolderHint(TOOLC_FOLDER, 2, folder);
     box.appendChild(hint);
     return;
   }
