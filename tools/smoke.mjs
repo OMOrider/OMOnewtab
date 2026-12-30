@@ -40,6 +40,7 @@ class FakeEl {
   appendChild(c) { this.children.push(c); c.parentElement = this; return c; }
   append(...cs) { cs.forEach(c => this.appendChild(c)); }
   replaceChild(n, o) { const i = this.children.indexOf(o); if (i >= 0) this.children[i] = n; n.parentElement = this; }
+  removeChild(n) { const i = this.children.indexOf(n); if (i >= 0) this.children.splice(i, 1); if (n) n.parentElement = null; return n; }
   insertBefore(n) { return this.appendChild(n); }
   addEventListener(t, fn) { (this._listeners[t] ||= []).push(fn); }
   removeEventListener() {}
@@ -82,14 +83,23 @@ class FakeEl {
 }
 
 const byId = new Map();
+const documentListeners = {};   // 记录 document 上注册的监听，供 Esc 分层关闭回归测试触发
 const document = {
   hidden: false,
   activeElement: null,
-  getElementById(id) { if (!byId.has(id)) { const e = new FakeEl(); e.id = id; byId.set(id, e); } return byId.get(id); },
+  getElementById(id) {
+    if (!byId.has(id)) {
+      const e = new FakeEl();
+      e.id = id;
+      if (id === 'modalMask' || id === 'ctxMenu') e.classList.add('hidden');   // 与 newtab.html 初始状态一致
+      byId.set(id, e);
+    }
+    return byId.get(id);
+  },
   createElement(tag) { return new FakeEl(tag); },
   createDocumentFragment() { return new FakeEl('fragment'); },
   querySelectorAll() { return []; },
-  addEventListener() {},
+  addEventListener(t, fn) { (documentListeners[t] ||= []).push({ fn }); },
   body: new FakeEl('body'),
 };
 
@@ -109,15 +119,26 @@ const tree = [{
 const noop = () => { };
 const opened = [];
 let treeCalls = 0;
+const pendingTimers = new Map();   // 可控定时器：不立即执行，避免 Toast 一出现就被自动关闭
+let timerSeq = 0;
+const bookmarkCalls = { create: [], move: [], update: [], remove: [], removeTree: [] };
+const storage = new Map();          // 可控 localStorage，用于验证展开状态持久化
+const windowListeners = {};   // 记录 window 上注册的监听，供窄屏滚轮回归测试触发
+let scrollToCalls = 0;
+let mqMatches = false;        // 可切换的媒体查询：模拟窄屏/宽屏
+const mqObj = {
+  get matches() { return mqMatches; },
+  addEventListener: noop, addListener: noop
+};
 const chrome = {
   runtime: { getURL: p => 'chrome-extension://fake' + p },
   bookmarks: {
     getTree: () => { treeCalls++; return Promise.resolve(tree); },
-    create: () => Promise.resolve({}),
-    move: () => Promise.resolve({}),
-    update: () => Promise.resolve({}),
-    remove: () => Promise.resolve(),
-    removeTree: () => Promise.resolve(),
+    create: (info) => { bookmarkCalls.create.push(info); return Promise.resolve({ id: 'new-' + bookmarkCalls.create.length }); },
+    move: (id, info) => { bookmarkCalls.move.push({ id, ...info }); return Promise.resolve({}); },
+    update: (id, info) => { bookmarkCalls.update.push({ id, ...info }); return Promise.resolve({}); },
+    remove: (id) => { bookmarkCalls.remove.push(id); return Promise.resolve(); },
+    removeTree: (id) => { bookmarkCalls.removeTree.push(id); return Promise.resolve(); },
     onCreated: { addListener: noop }, onChanged: { addListener: noop },
     onRemoved: { addListener: noop }, onMoved: { addListener: noop },
   },
@@ -125,14 +146,24 @@ const chrome = {
 
 const sandbox = {
   document, chrome, MouseEvent,
-  window: { open: (u) => { opened.push(u); }, addEventListener: noop, scrollTo: noop, innerWidth: 1400, innerHeight: 900, location: { href: '' } },
-  localStorage: { getItem: () => null, setItem: noop },
+  window: {
+    open: (u) => { opened.push(u); },
+    addEventListener: (t, fn, opts) => { (windowListeners[t] ||= []).push({ fn, opts }); },
+    scrollTo: () => { scrollToCalls++; },
+    innerWidth: 1400, innerHeight: 900, location: { href: '' }
+  },
+  localStorage: {
+    getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+    setItem: (k, v) => { storage.set(k, String(v)); }
+  },
   console, confirm: () => true, alert: m => console.log('  [alert]', m),
-  setInterval: () => 0, setTimeout: (f) => { f(); return 0; },
+  setInterval: () => 0,
+  setTimeout: (f) => { const id = ++timerSeq; pendingTimers.set(id, f); return id; },
+  clearTimeout: (id) => { pendingTimers.delete(id); },
   IntersectionObserver: class { constructor(cb) { this.cb = cb; } observe() {} unobserve() {} disconnect() {} },
   ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
   requestAnimationFrame: f => { f(); return 0; },
-  matchMedia: () => ({ matches: false, addEventListener: noop, addListener: noop }),
+  matchMedia: () => mqObj,
   URL, Date, Math, JSON, Number, String, Object, Array, Set, Map, Promise, encodeURIComponent, decodeURIComponent,
 };
 
@@ -142,7 +173,9 @@ vm.runInContext(code + `
   BUILD, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid,
   enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel,
   renderTree, isRootId, sortFlatItems, setSortMode, updateClock,
-  barToolFolders, resolveToolFolder, toolFolderHint
+  barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode,
+  showToast, deleteNode, multiDelete, selectedEntries,
+  expanded, loadExpanded, saveExpanded, EXPANDED_KEY
 };`, sandbox);
 
 const tick = () => new Promise(r => setImmediate(r));
@@ -158,6 +191,8 @@ const all = t.allBookmarks().map(b => b.title);
 check('移动设备书签被排除', !all.includes('M'), JSON.stringify(all));
 check('可见书签数 = 2', all.length === 2, String(all.length));
 check('rootChildren 排除 id 3', t.rootChildren().every(c => c.id !== '3'));
+check('启动时自动聚焦搜索框', document.activeElement === document.getElementById('search'));
+check('搜索框带 autofocus 属性', /<input id="search"[^>]*autofocus/.test(html));
 
 // —— 启动只发一次 getTree（4 个面板 + 书签列表共用） ——
 check('启动 getTree 次数 = 1', treeCalls === 1, String(treeCalls));
@@ -224,8 +259,10 @@ check('回车打开书签', opened.includes('https://a.com/'), JSON.stringify(op
 // 文件夹行回车切换展开 + aria 同步
 folder12.click();
 check('点开后 aria-expanded=true', folder12.getAttribute('aria-expanded') === 'true', folder12.getAttribute('aria-expanded'));
+check('展开文件夹写入 localStorage', JSON.parse(storage.get('newtab_expanded')).includes('12'), storage.get('newtab_expanded'));
 folder12.click();
 check('再点收起 aria-expanded=false', folder12.getAttribute('aria-expanded') === 'false', folder12.getAttribute('aria-expanded'));
+check('收起文件夹同步移除存储', !JSON.parse(storage.get('newtab_expanded')).includes('12'), storage.get('newtab_expanded'));
 
 // —— 时间排序：dateAdded 缺失时仍按 id 稳定排序 ——
 t.setSortMode('time');
@@ -308,6 +345,117 @@ check('空态提示：找到但没书签', t.toolFolderHint('工具B', 1, { titl
 check('空态提示：没找到时说明第几个', t.toolFolderHint('工具B', 1, null).includes('第 2 个'));
 check('TOOL_SOURCE 默认 auto', /const TOOL_SOURCE = 'auto'/.test(code));
 check('私人页两块标题可写入真实文件夹名', /id="privateToolsCTitle"/.test(html) && /privateToolsTitle/.test(html));
+
+// —— 窄屏（≤880px）走原生滚动：不拦滚轮、不吸附页顶、圆点只做锚点滚动 ——
+check('窄屏断点与 CSS 一致', /matchMedia\('\(max-width: 880px\)'\)/.test(code));
+check('窄屏断点里收藏列表改原生滚动',
+  /@media \(max-width: 880px\)[\s\S]*?\.page-private \.bm-list\s*\{[^}]*overflow-y:\s*visible/.test(css));
+check('窄屏断点里恢复滚动条',
+  /@media \(max-width: 880px\)[\s\S]*?html::-webkit-scrollbar\s*\{[^}]*display:\s*block/.test(css));
+const wheelListeners = windowListeners.wheel || [];
+const scrollListeners = windowListeners.scroll || [];
+const fakeWheelTarget = { closest: () => null };
+mqMatches = true;
+check('窄屏模式判定为 true', t.isNarrowMode() === true);
+const beforeScroll = scrollToCalls;
+let prevented = 0;
+for (const w of wheelListeners) {
+  w.fn({
+    target: fakeWheelTarget, deltaY: 500, clientX: 100, clientY: 100,
+    preventDefault() { prevented++; }, stopImmediatePropagation() { prevented += 100; }
+  });
+}
+check('窄屏滚轮不被拦截', prevented === 0, String(prevented));
+check('窄屏滚轮不触发翻页',
+  scrollToCalls === beforeScroll && !sandbox.window.__isJumping, String(scrollToCalls - beforeScroll));
+scrollListeners.forEach(l => l.fn({}));
+check('窄屏滚动不吸附页顶', scrollToCalls === beforeScroll, String(scrollToCalls - beforeScroll));
+mqMatches = false;
+check('宽屏模式判定为 false', t.isNarrowMode() === false);
+
+// —— Esc 逐层关闭：右键菜单 → 弹窗 → 多选，关弹窗不连带退出多选 ——
+const pressEsc = () => documentListeners.keydown.forEach(l => l.fn({ key: 'Escape' }));
+const modalMaskEl = document.getElementById('modalMask');
+const ctxEl = document.getElementById('ctxMenu');
+check('初始弹窗/菜单隐藏', modalMaskEl.classList.contains('hidden') && ctxEl.classList.contains('hidden'));
+// 场景 1：多选 + 弹窗 → Esc 只关弹窗
+t.enterMultiMode('11');
+modalMaskEl.classList.remove('hidden');
+pressEsc();
+check('Esc 关闭弹窗', modalMaskEl.classList.contains('hidden'));
+check('Esc 关弹窗后仍在多选模式', document.body.classList.contains('multi-mode') && t.multiSel.has('11'));
+pressEsc();
+check('再按 Esc 才退出多选', !document.body.classList.contains('multi-mode') && t.multiSel.size === 0);
+// 场景 2：菜单优先级最高，Esc 只关菜单
+t.enterMultiMode('11');
+ctxEl.classList.remove('hidden');
+modalMaskEl.classList.remove('hidden');
+pressEsc();
+check('Esc 先关右键菜单', ctxEl.classList.contains('hidden') && !modalMaskEl.classList.contains('hidden'));
+check('Esc 关菜单时保留多选', document.body.classList.contains('multi-mode') && t.multiSel.has('11'));
+ctxEl.classList.add('hidden');
+modalMaskEl.classList.add('hidden');
+t.exitMultiMode();
+
+// —— 页内 Toast + 删除撤销，不再调用原生 confirm/alert ——
+check('代码不再调用原生 confirm()', !/\bconfirm\s*\(/.test(code));
+check('代码不再调用原生 alert()', !/\balert\s*\(/.test(code));
+check('页面有 toastStack 容器', /id="toastStack"/.test(html));
+const toastStack = document.getElementById('toastStack');
+const nodeA = t.allBookmarks().find(b => b.id === '11');
+t.deleteNode(nodeA);
+await tick(); await tick();
+check('单个删除调用 chrome.bookmarks.remove', bookmarkCalls.remove.includes('11'), JSON.stringify(bookmarkCalls.remove));
+const delToast = toastStack.children.find(c => /(^| )toast( |$)/.test(c.className) && /已删除收藏/.test(c.children.map(x => x.textContent).join(' ')));
+check('删除后出现带撤销的 Toast', !!delToast && delToast.children.some(c => c.className === 'toast-action' && c.textContent === '撤销'));
+const undoBtn = delToast && delToast.children.find(c => c.className === 'toast-action');
+if (undoBtn) undoBtn.click();
+await tick(); await tick();
+const created = bookmarkCalls.create.at(-1);
+check('撤销按原父级重建书签', !!created && created.parentId === '1' && created.title === 'A' && created.url === 'https://a.com/', JSON.stringify(created));
+
+bookmarkCalls.removeTree.length = 0;
+bookmarkCalls.create.length = 0;
+t.deleteNode(tree[0].children[0].children[1]);   // 文件夹「目录」
+await tick(); await tick();
+check('删除文件夹调用 removeTree', bookmarkCalls.removeTree.includes('12'), JSON.stringify(bookmarkCalls.removeTree));
+const folderToast = toastStack.children.at(-1);
+const folderUndo = folderToast && folderToast.children.find(c => c.className === 'toast-action');
+check('文件夹删除后可撤销', !!folderUndo);
+if (folderUndo) folderUndo.click();
+await tick(); await tick();
+const fCreated = bookmarkCalls.create.at(-1);
+check('撤销重建文件夹', !!fCreated && fCreated.parentId === '1' && fCreated.title === '目录' && !fCreated.url, JSON.stringify(fCreated));
+
+bookmarkCalls.remove.length = 0;
+bookmarkCalls.removeTree.length = 0;
+t.enterMultiMode('11');
+t.multiSel.add('12');
+t.multiDelete();
+await tick(); await tick();
+check('多选删除逐项调用', bookmarkCalls.remove.includes('11') && bookmarkCalls.removeTree.includes('12'),
+  JSON.stringify({ remove: bookmarkCalls.remove, removeTree: bookmarkCalls.removeTree }));
+const multiToast = toastStack.children.at(-1);
+check('多选删除 Toast 提示数量', !!multiToast && /已删除 2 项/.test(multiToast.children.map(x => x.textContent).join(' ')));
+check('多选删除后退出多选', !document.body.classList.contains('multi-mode'));
+
+t.showToast('请填写名称', { type: 'error' });
+const errToast = toastStack.children.at(-1);
+check('错误提示用页内 Toast', !!errToast && /toast-error/.test(errToast.className) && errToast.getAttribute('role') === 'alert');
+
+// —— 展开状态持久化：localStorage 读写 + 异常回退 ——
+storage.set(t.EXPANDED_KEY, JSON.stringify(['1', '9']));
+check('loadExpanded 读取存储的文件夹 id', t.loadExpanded().join(',') === '1,9', t.loadExpanded().join(','));
+storage.set(t.EXPANDED_KEY, '{坏数据');
+check('存储损坏时回退默认展开', t.loadExpanded().join(',') === '1,2', t.loadExpanded().join(','));
+storage.set(t.EXPANDED_KEY, JSON.stringify({ a: 1 }));
+check('存储非数组时回退默认展开', t.loadExpanded().join(',') === '1,2', t.loadExpanded().join(','));
+check('启动时默认展开书签栏/其他书签', t.expanded.has('1') && t.expanded.has('2'));
+t.expanded.add('12');
+t.saveExpanded();
+check('saveExpanded 写出当前展开集合', JSON.parse(storage.get('newtab_expanded')).includes('12'), storage.get('newtab_expanded'));
+t.expanded.delete('12');
+storage.delete(t.EXPANDED_KEY);
 
 console.log(fail.length ? '\n失败: ' + fail.join(', ') : '\n全部通过');
 process.exit(fail.length ? 1 : 0);

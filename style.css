@@ -515,6 +515,60 @@ body {
   margin-top: 16px;
 }
 
+/* ===== 页内 Toast（提示 / 错误 / 删除撤销） ===== */
+.toast-stack {
+  position: fixed;
+  left: 50%;
+  bottom: 56px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 1100;
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #1f2328;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.45;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  animation: toast-in .18s ease-out;
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.toast-error { background: #a32d2d; }
+.toast-success { background: #0f6e56; }
+
+.toast-text { overflow-wrap: anywhere; }
+
+.toast-action {
+  flex-shrink: 0;
+  border: none;
+  border-radius: 6px;
+  padding: 4px 10px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background .12s;
+}
+
+.toast-action:hover { background: rgba(255, 255, 255, 0.3); }
+
 /* ===== 双页布局（工作页 / 私人页，上下翻页） ===== */
 html {
   scrollbar-width: none;          /* Firefox 隐藏滚动条 */
@@ -784,7 +838,18 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
     -webkit-mask-image: none;
     mask-image: none;
   }
-  .page-private .bm-list { max-height: none; }
+  /* 窄屏（≤880px）改回原生文档滚动：
+   * 收藏列表不再限制高度、也不再自己滚动，整页交给浏览器滚动；
+   * 同时恢复滚动条，避免长页面看不出滚动位置。 */
+  .page-private .bm-list { max-height: none; overflow-y: visible; }
+  html { scrollbar-width: thin; scrollbar-color: rgba(24, 95, 165, 0.28) transparent; }
+  html::-webkit-scrollbar { display: block; width: 8px; }
+  html::-webkit-scrollbar-track { background: transparent; }
+  html::-webkit-scrollbar-thumb {
+    background: rgba(24, 95, 165, 0.28);
+    border-radius: 4px;
+  }
+  html::-webkit-scrollbar-thumb:hover { background: rgba(24, 95, 165, 0.45); }
   .page-work .col-main,
   .page-private .col-main { max-width: none; }
 }

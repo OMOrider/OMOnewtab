@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261026-10';
+const BUILD = '20261230-5';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -25,6 +25,38 @@ function colorFor(seed) {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
   return palette[h % palette.length];
+}
+
+/* ---------- 页内 Toast（提示 / 错误 / 删除撤销） ---------- */
+const TOAST_MS = 4000;
+const TOAST_UNDO_MS = 6000;
+
+function showToast(message, opts) {
+  opts = opts || {};
+  const stack = el('toastStack');
+  const box = document.createElement('div');
+  box.className = 'toast' + (opts.type ? ' toast-' + opts.type : '');
+  box.setAttribute('role', opts.type === 'error' ? 'alert' : 'status');
+  const text = document.createElement('span');
+  text.className = 'toast-text';
+  text.textContent = message;
+  box.appendChild(text);
+  let timer = null;
+  const close = () => {
+    if (timer) { clearTimeout(timer); timer = null; }
+    if (box.parentElement) box.parentElement.removeChild(box);
+  };
+  if (opts.actionLabel && typeof opts.onAction === 'function') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action';
+    btn.textContent = opts.actionLabel;
+    btn.addEventListener('click', () => { close(); opts.onAction(); });
+    box.appendChild(btn);
+  }
+  stack.appendChild(box);
+  timer = setTimeout(close, opts.duration || TOAST_MS);
+  return close;
 }
 
 /* ---------- 工作页固定工具 ----------
@@ -142,7 +174,26 @@ function loadTree(force) {
   }
   return treePromise;
 }
-const expanded = new Set(['1', '2']);   // 已展开的顶层分组（默认展开书签栏/其他书签）
+/* 已展开的文件夹 id：持久化到 localStorage，新开标签页保持上次的展开/收起状态。
+ * 没有存过或数据损坏时回退默认：展开书签栏（1）和其他书签（2）。 */
+const EXPANDED_KEY = 'newtab_expanded';
+
+function loadExpanded() {
+  try {
+    const raw = localStorage.getItem(EXPANDED_KEY);
+    if (raw != null) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) return arr.map(String);
+    }
+  } catch (e) { /* 读不到或 JSON 损坏：回退默认 */ }
+  return ['1', '2'];
+}
+
+function saveExpanded() {
+  try { localStorage.setItem(EXPANDED_KEY, JSON.stringify([...expanded])); } catch (e) { /* 忽略 */ }
+}
+
+const expanded = new Set(loadExpanded());
 
 function countBookmarks(node) {
   let n = 0;
@@ -293,6 +344,7 @@ function renderFolderRow(folder, depth) {
     row.classList.toggle('arrow-down', willOpen);   // 展开 → 箭头向下；收起 → 横向
     row.setAttribute('aria-expanded', String(willOpen));
     if (willOpen) expanded.add(folder.id); else expanded.delete(folder.id);
+    saveExpanded();
   });
   row.addEventListener('keydown', e => rowKey(e, () => row.click(), folder));
   row.addEventListener('contextmenu', e => {
@@ -366,6 +418,7 @@ function renderSection(rootChild) {
     head.classList.toggle('arrow-down', willOpen);   // 展开 → 箭头向下；收起 → 横向
     head.setAttribute('aria-expanded', String(willOpen));
     if (willOpen) expanded.add(rootChild.id); else expanded.delete(rootChild.id);
+    saveExpanded();
   });
   head.addEventListener('keydown', e => rowKey(e, () => head.click(), rootChild));
   head.addEventListener('contextmenu', e => {
@@ -478,14 +531,84 @@ function openNode(node) {
 }
 
 /* ---------- 增删改 ---------- */
+/* 找到某节点的父文件夹（返回树节点；顶层根节点的父级为 null） */
+function findParent(node, id) {
+  for (const c of (node.children || [])) {
+    if (c.id === id) return node;
+    if (!c.url) {
+      const r = findParent(c, id);
+      if (r) return r;
+    }
+  }
+  return null;
+}
+
+/* 删除前快照：只保留重建需要的字段（标题/网址/子节点递归），不依赖后续被改动的树对象 */
+function snapshotNode(node) {
+  return {
+    title: node.title || '',
+    url: node.url || '',
+    children: node.children ? node.children.map(snapshotNode) : undefined
+  };
+}
+
+/* 把快照节点按原位置重建（返回新建的节点） */
+async function restoreNode(snap, parentId, index) {
+  const info = { parentId: parentId, title: snap.title };
+  if (snap.url) info.url = snap.url;
+  if (typeof index === 'number' && index >= 0) info.index = index;
+  const created = await chrome.bookmarks.create(info);
+  if (!snap.url) {
+    let i = 0;
+    for (const child of snap.children || []) {
+      await restoreNode(child, created.id, i++);
+    }
+  }
+  return created;
+}
+
+/* 立即删除若干项（已整理为顶层项，避免父子同时被选时重复删除），并给出可撤销 Toast */
+async function deleteEntries(entries, message) {
+  if (!entries.length) return;
+  const records = entries.map(e => ({
+    parentId: e.parentId,
+    index: e.index,
+    node: snapshotNode(e.node)
+  }));
+  try {
+    for (const e of entries) {
+      if (e.node.url) await chrome.bookmarks.remove(e.node.id);
+      else await chrome.bookmarks.removeTree(e.node.id);
+    }
+  } catch (err) {
+    showToast('删除失败：' + ((err && err.message) || err), { type: 'error' });
+    return;
+  }
+  showToast(message, {
+    actionLabel: '撤销',
+    duration: TOAST_UNDO_MS,
+    onAction: async () => {
+      try {
+        for (const r of records) await restoreNode(r.node, r.parentId, r.index);
+        showToast('已恢复', { type: 'success' });
+      } catch (err) {
+        showToast('撤销失败：' + ((err && err.message) || err), { type: 'error' });
+      }
+    }
+  });
+}
+
 function deleteNode(node) {
   const label = node.title || hostname(node.url) || node.url || '此项';
-  const msg = node.url
-    ? '确定删除收藏「' + label + '」吗？'
-    : '确定删除文件夹「' + label + '」及其中的全部收藏吗？';
-  if (!confirm(msg)) return;
-  if (node.url) chrome.bookmarks.remove(node.id);
-  else chrome.bookmarks.removeTree(node.id);
+  const parent = findParent(bookmarksTree, node.id);
+  const entry = {
+    node: node,
+    parentId: parent ? parent.id : (node.parentId || '1'),
+    index: parent ? parent.children.indexOf(node) : -1
+  };
+  return deleteEntries([entry], node.url
+    ? '已删除收藏「' + label + '」'
+    : '已删除文件夹「' + label + '」');
 }
 
 /* ---------- 多选模式（批量勾选 + 批量删除） ---------- */
@@ -561,15 +684,34 @@ function updateMultiUI() {
   });
 }
 
+/* 多选整理成「顶层项」：祖先也被选中的子项跳过，避免重复删除/恢复 */
+function selectedEntries() {
+  const entries = [];
+  for (const id of multiSel) {
+    const n = findNodeById(bookmarksTree, id);
+    if (!n) continue;
+    const parent = findParent(bookmarksTree, id);
+    let covered = false;
+    let p = parent;
+    while (p) {
+      if (multiSel.has(p.id)) { covered = true; break; }
+      p = findParent(bookmarksTree, p.id);
+    }
+    if (covered) continue;
+    entries.push({
+      node: n,
+      parentId: parent ? parent.id : (n.parentId || '1'),
+      index: parent ? parent.children.indexOf(n) : -1
+    });
+  }
+  return entries;
+}
+
 function multiDelete() {
   if (!multiSel.size) return;
-  if (!confirm('确定删除选中的 ' + multiSel.size + ' 项？文件夹会连同其中的内容一起删除。')) return;
-  multiSel.forEach(id => {
-    const n = findNodeById(bookmarksTree, id);
-    if (n && n.url) chrome.bookmarks.remove(id);
-    else chrome.bookmarks.removeTree(id);
-  });
+  const entries = selectedEntries();
   exitMultiMode();
+  return deleteEntries(entries, '已删除 ' + entries.length + ' 项');
 }
 
 const modalState = { mode: 'new', id: null, parentId: '2', isFolder: false };
@@ -670,7 +812,7 @@ async function saveModal() {
   try {
     if (modalState.mode === 'new') {
       // 新建：仅文件夹
-      if (!title) { alert('请填写名称'); return; }
+      if (!title) { showToast('请填写名称', { type: 'error' }); el('fldTitle').focus(); return; }
       const parentId = el('fldParent').value;
       await chrome.bookmarks.create({ parentId: parentId, title: title });
     } else if (modalState.mode === 'move') {
@@ -679,7 +821,7 @@ async function saveModal() {
       for (const id of multiSel) {
         const n = findNodeById(bookmarksTree, id);
         if (n && !n.url && (n.id === parentId || nodeContainsId(n, parentId))) {
-          alert('不能移动到选中的文件夹内部');
+          showToast('不能移动到选中的文件夹内部', { type: 'error' });
           return;
         }
       }
@@ -689,14 +831,14 @@ async function saveModal() {
       const patch = { title: title };
       if (!modalState.isFolder) {
         const url = normalizeUrl(el('fldUrl').value);
-        if (!url) { alert('请填写网址'); return; }
+        if (!url) { showToast('请填写网址', { type: 'error' }); el('fldUrl').focus(); return; }
         patch.url = url;
       }
       await chrome.bookmarks.update(modalState.id, patch);
     }
   } catch (err) {
     // 写入失败（例如权限被拒、目标已被删掉）：留在弹窗里，给出提示而不是静默
-    alert('保存失败：' + ((err && err.message) || err));
+    showToast('保存失败：' + ((err && err.message) || err), { type: 'error' });
     return;
   }
   closeModal();
@@ -893,6 +1035,13 @@ function renderRightPanel() {
 /* ---------- 两页结构：工作页 / 私人页 ---------- */
 const PAGES = ['pageWork', 'pagePrivate'];
 
+/* 布局模式：宽屏（>880px）= 纯翻页模式，两页都能装进视口、只有页内容器自己滚；
+ * 窄屏（≤880px）= 原生文档滚动（style.css 里三栏堆叠、收藏列表不再限高）。
+ * 窄屏下绝不能再拦截滚轮或把滚动吸回页顶，否则长页面的下半部分根本滚不到。
+ * 断点必须与 style.css 的 @media (max-width: 880px) 保持一致。 */
+const narrowMq = matchMedia('(max-width: 880px)');
+function isNarrowMode() { return narrowMq.matches; }
+
 /* 当前所在页（离哪个页顶最近） */
 function currentPage() {
   let best = PAGES[0];
@@ -909,6 +1058,7 @@ function currentPage() {
 let snapTimer = null;
 window.addEventListener('scroll', () => {
   if (window.__isJumping) return;              // 翻页动画中不干预
+  if (isNarrowMode()) return;                  // 窄屏走原生滚动，不吸附页顶
   clearTimeout(snapTimer);
   snapTimer = setTimeout(() => {
     const tops = PAGES.map(id => el(id).offsetTop);
@@ -944,6 +1094,7 @@ function setupPageNav() {
   // 侧边栏/收藏夹列表/右侧栏滚轮统一处理（捕获阶段）：源头截断 + 滚到头时取消默认行为
   // （关键：不 preventDefault 时浏览器会把滚动「链式传导」到页面，绕过所有 JS 逻辑）
   window.addEventListener('wheel', e => {
+    if (isNarrowMode()) return;   // 窄屏：不拦截，交给浏览器原生滚动
     const side = e.target.closest('.page-private .col-left .side-block, .page-private .bm-list, .page-private .col-right');
     if (!side) return;
     e.stopImmediatePropagation();
@@ -976,7 +1127,23 @@ function setupPageNav() {
 
   // 纯翻页模式：滚轮只做整页翻转（页面永远停在两页之一）
   let lock = false;
+  // 窄屏 ↔ 宽屏切换：切回宽屏时把停在页中间的滚动吸回最近页顶（窄屏下不做吸附）
+  const onNarrowChange = () => {
+    if (isNarrowMode()) return;
+    lock = false;
+    window.__isJumping = false;
+    let target = 0, best = Infinity;
+    for (const id of PAGES) {
+      const t = el(id).offsetTop;
+      const d = Math.abs(window.scrollY - t);
+      if (d < best) { best = d; target = t; }
+    }
+    if (Math.abs(window.scrollY - target) > 2) window.scrollTo(0, target);
+  };
+  if (narrowMq.addEventListener) narrowMq.addEventListener('change', onNarrowChange);
+  else if (narrowMq.addListener) narrowMq.addListener(onNarrowChange);
   window.addEventListener('wheel', e => {
+    if (isNarrowMode()) return;   // 窄屏：纯翻页关闭，浏览器原生滚动
     if (lock) {
       // 锁定期（翻页动画中）：全部取消默认行为——页面不滚、内部容器也不滚，
       // 否则翻页落地时列表已被误滚（分组头被遮住）
@@ -1021,6 +1188,10 @@ function setupPageNav() {
   // 翻页：手动缓动滚动 650ms
   const JUMP_MS = 650;
   function jump(target) {
+    if (isNarrowMode()) {   // 窄屏：圆点只做锚点平滑滚动，不锁滚动、不翻页
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
     lock = true;
     window.__isJumping = true;
     const htmlEl = document.documentElement;
@@ -1100,7 +1271,11 @@ function bindEvents() {
   document.addEventListener('click', hideMenu);
   document.addEventListener('scroll', hideMenu, true);
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { hideMenu(); closeModal(); if (multiMode) exitMultiMode(); }
+    if (e.key !== 'Escape') return;
+    // Esc 逐层关闭：只处理当前最上层，不同时关掉下面几层
+    if (!ctxMenu.classList.contains('hidden')) { hideMenu(); return; }
+    if (!el('modalMask').classList.contains('hidden')) { closeModal(); return; }
+    if (multiMode) exitMultiMode();
   });
 
   // 多选批量操作条
@@ -1288,6 +1463,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) updateClock();
 });
 bindEvents();
+el('search').focus();          // 新标签页打开即可直接输入，不用先点搜索框
 updateViewBtn();              // 启动时按记忆的模式更新切换按钮文字
 renderWorkFolder();
 renderPrivateFolder();
