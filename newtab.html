@@ -131,6 +131,75 @@
     </div>
   </div>
 
+  <!-- 设置弹窗：在工作页直接调整并即时应用，不再跳去独立选项页 -->
+  <div id="settingsMask" class="modal-mask hidden">
+    <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" aria-describedby="settingsSub">
+      <h3 id="settingsTitle">设置</h3>
+      <p id="settingsSub" class="settings-sub">修改后点保存立即应用，不需要刷新页面。</p>
+      <form id="settingsForm" novalidate>
+        <section class="settings-group">
+          <h4>搜索</h4>
+          <div class="settings-row">
+            <label for="setSearchEngine">默认搜索引擎</label>
+            <select id="setSearchEngine">
+              <option value="bing">必应</option>
+              <option value="google">Google</option>
+              <option value="baidu">百度</option>
+              <option value="duckduckgo">DuckDuckGo</option>
+            </select>
+          </div>
+          <p class="settings-hint">仍可在搜索框用前缀临时切换：g=Google、bd=百度、bing=必应、ddg=DuckDuckGo。</p>
+        </section>
+        <section class="settings-group">
+          <h4>工具文件夹</h4>
+          <div class="settings-row">
+            <label for="setToolSource">来源策略</label>
+            <select id="setToolSource">
+              <option value="auto">自动（名字优先、位置兜底）</option>
+              <option value="name">只按名字</option>
+              <option value="position">只按位置</option>
+            </select>
+          </div>
+          <div class="settings-row">
+            <label for="setWorkFolder">工作页文件夹名</label>
+            <input id="setWorkFolder" type="text" placeholder="工具A" autocomplete="off">
+          </div>
+          <div class="settings-row">
+            <label for="setPrivateFolder">私人页左栏第一块</label>
+            <input id="setPrivateFolder" type="text" placeholder="工具B" autocomplete="off">
+          </div>
+          <div class="settings-row">
+            <label for="setToolcFolder">私人页左栏第二块</label>
+            <input id="setToolcFolder" type="text" placeholder="工具C" autocomplete="off">
+          </div>
+          <p class="settings-hint">位置兜底只看书签栏里第 1/2/3 个「带书签」的文件夹；「只按位置」时名称不生效。</p>
+        </section>
+        <section class="settings-group">
+          <h4>隐私</h4>
+          <label class="settings-check" for="setFaviconCdn">
+            <input id="setFaviconCdn" type="checkbox">
+            <span>在线图标补全</span>
+          </label>
+          <p class="settings-hint">默认关闭：只使用浏览器本地图标缓存，取不到就显示首字母占位，不向任何第三方发请求。开启后，本地取不到图标时会把书签的域名发送给 cravatar.cn、icon.horse 来补全图标。</p>
+        </section>
+        <section class="settings-group">
+          <h4>私人页</h4>
+          <div class="settings-row">
+            <label for="setRecentDays">「最近添加」时间窗（天）</label>
+            <input id="setRecentDays" type="number" min="1" max="365" step="1">
+          </div>
+          <p class="settings-hint">范围 1–365 天，只统计添加时间在这段时间内的书签。</p>
+        </section>
+        <p id="setStatus" class="settings-status" role="alert" aria-live="assertive"></p>
+        <div class="modal-actions settings-actions">
+          <button id="setReset" class="btn btn-plain settings-reset" type="button">恢复默认</button>
+          <button id="setCancel" class="btn btn-plain" type="button">取消</button>
+          <button id="setSave" class="btn btn-primary" type="submit">保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- 页内提示：校验/错误提示 + 删除后的撤销条 -->
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 

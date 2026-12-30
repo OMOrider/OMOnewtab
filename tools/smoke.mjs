@@ -98,7 +98,7 @@ const document = {
     if (!byId.has(id)) {
       const e = new FakeEl();
       e.id = id;
-      if (id === 'modalMask' || id === 'ctxMenu' || id === 'searchPanel') e.classList.add('hidden');   // 与 newtab.html 初始状态一致
+      if (id === 'modalMask' || id === 'settingsMask' || id === 'ctxMenu' || id === 'searchPanel') e.classList.add('hidden');   // 与 newtab.html 初始状态一致
       byId.set(id, e);
     }
     return byId.get(id);
@@ -210,19 +210,8 @@ check('rootChildren 排除 id 3', t.rootChildren().every(c => c.id !== '3'));
 check('启动时自动聚焦搜索框', document.activeElement === document.getElementById('search'));
 check('搜索框带 autofocus 属性', /<input id="search"[^>]*autofocus/.test(html));
 
-// —— 工作页右上角设置入口：优先 openOptionsPage，不可用时回退新标签打开 options.html ——
+// —— 工作页右上角设置入口：打开页内设置弹窗（静态结构断言，交互在后文设置区测试） ——
 {
-  let optionsOpened = 0;
-  chrome.runtime.openOptionsPage = () => { optionsOpened++; };
-  byId.get('workSettings').click();
-  check('工作页设置按钮调用 chrome.runtime.openOptionsPage', optionsOpened === 1, String(optionsOpened));
-  delete chrome.runtime.openOptionsPage;
-  const beforeOpen = opened.length;
-  byId.get('workSettings').click();
-  const lastOpen = openArgs[openArgs.length - 1] || [];
-  check('openOptionsPage 不可用时回退新标签打开 options.html（带 noopener）',
-    opened.length === beforeOpen + 1 && lastOpen[0] === chrome.runtime.getURL('options.html') && lastOpen[0].includes('options.html') && lastOpen[2] === 'noopener',
-    JSON.stringify(lastOpen));
   check('设置按钮结构：title + aria-label', /<button id="workSettings"[^>]*title="设置"[^>]*aria-label="打开设置"/.test(html));
   check('设置按钮固定在工作页右上角（absolute + top/right）',
     /\.page-work\s*\{[^}]*position:\s*relative/.test(css)
@@ -230,6 +219,13 @@ check('搜索框带 autofocus 属性', /<input id="search"[^>]*autofocus/.test(h
   check('设置按钮 36px 热区 + 可见焦点样式',
     /\.work-settings\s*\{[^}]*width:\s*36px[^}]*height:\s*36px/.test(css)
     && /\.work-settings:focus-visible\s*\{[^}]*outline:/.test(css));
+  check('设置弹窗带 dialog 语义与完整表单项',
+    /<div id="settingsMask"[^>]*class="modal-mask hidden"/.test(html)
+    && /id="settingsTitle"/.test(html)
+    && /role="dialog" aria-modal="true" aria-labelledby="settingsTitle"/.test(html)
+    && ['setSearchEngine', 'setRecentDays', 'setFaviconCdn', 'setToolSource', 'setWorkFolder', 'setPrivateFolder', 'setToolcFolder', 'setReset', 'setCancel', 'setSave'].every(id => html.includes('id="' + id + '"')));
+  check('齿轮改为页内弹窗，不再跳转扩展选项页', !/openOptionsPage/.test(read('../newtab.js')) && !/options\.html/.test(read('../newtab.js')));
+  check('设置弹窗有自适应宽度与既有配色样式', /\.settings-modal\s*\{[^}]*width:\s*560px/.test(css) && /\.settings-row\s*\{[^}]*grid-template-columns:\s*168px/.test(css));
 }
 
 // —— 启动只发一次 getTree（4 个面板 + 书签列表共用） ——
@@ -640,6 +636,116 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
   /function exitOptions\(\)\s*\{\s*location\.replace\(chrome\.runtime\.getURL\('newtab\.html'\)\);/.test(optionsJs)
   && !/window\.close\(/.test(optionsJs)
   && /\$\('closeBtn'\)\.addEventListener\('click', exitOptions\)/.test(optionsJs));
+
+// —— 工作页设置弹窗：打开回填 / 校验 / 保存即时应用 / 恢复默认 / 取消 / Esc / 焦点归还 ——
+{
+  const mask = byId.get('settingsMask');
+  const submitSettings = () => byId.get('settingsForm')._listeners.submit.forEach(fn => fn({ preventDefault() {} }));
+  const filed = name => byId.get(name);
+  check('设置弹窗初始隐藏', mask.classList.contains('hidden'));
+  byId.get('workSettings').focus();
+  const openedBefore = opened.length;
+  byId.get('workSettings').click();
+  check('点齿轮打开设置弹窗并聚焦第一个设置项',
+    !mask.classList.contains('hidden') && document.activeElement === byId.get('setSearchEngine'));
+  check('打开时按当前设置回填表单',
+    filed('setSearchEngine').value === t.settings.searchEngine
+    && filed('setRecentDays').value === String(t.settings.recentDays)
+    && filed('setWorkFolder').value === t.settings.workFolder
+    && filed('setFaviconCdn').checked === !!t.settings.faviconCdn);
+  check('弹窗内无 openOptionsPage 调用、齿轮未打开新标签', !chrome.runtime.openOptionsPage && opened.length === openedBefore);
+  check('默认无设置状态文字', byId.get('setStatus').textContent === '');
+
+  // 非法天数：留在弹窗、提示错误、不写存储
+  const beforeInvalid = JSON.stringify(syncValues);
+  filed('setRecentDays').value = '0';
+  submitSettings();
+  await tick();
+  check('非法天数被拒绝：留在弹窗、提示错误、不写存储',
+    !mask.classList.contains('hidden')
+    && byId.get('setStatus').textContent.includes('1–365')
+    && document.activeElement === byId.get('setRecentDays')
+    && JSON.stringify(syncValues) === beforeInvalid,
+    byId.get('setStatus').textContent);
+
+  // 空文件夹名
+  filed('setRecentDays').value = '7';
+  filed('setWorkFolder').value = '  ';
+  submitSettings();
+  await tick();
+  check('空文件夹名被拒绝：留在弹窗、不改存储',
+    !mask.classList.contains('hidden')
+    && byId.get('setStatus').textContent.includes('工具文件夹名不能为空')
+    && document.activeElement === byId.get('setWorkFolder')
+    && JSON.stringify(syncValues) === beforeInvalid);
+
+  // 合法保存：写 storage.sync、就地应用、关闭弹窗、归还焦点、Toast 提示
+  const toastBefore = byId.get('toastStack').children.length;
+  filed('setSearchEngine').value = 'google';
+  filed('setRecentDays').value = '7';
+  filed('setFaviconCdn').checked = true;
+  filed('setToolSource').value = 'name';
+  filed('setWorkFolder').value = '我的工作';
+  filed('setPrivateFolder').value = '我的B';
+  filed('setToolcFolder').value = '我的C';
+  submitSettings();
+  await tick(); await tick(); await tick();
+  check('保存设置：写入 chrome.storage.sync 且只写一次干净对象',
+    JSON.stringify(syncValues) === JSON.stringify({ searchEngine: 'google', recentDays: 7, faviconCdn: true, workFolder: '我的工作', privateFolder: '我的B', toolcFolder: '我的C', toolSource: 'name' }),
+    JSON.stringify(syncValues));
+  check('保存设置：就地更新 settings 并即时生效',
+    t.settings.searchEngine === 'google' && t.settings.recentDays === 7 && t.settings.faviconCdn === true
+    && t.settings.toolSource === 'name' && t.settings.workFolder === '我的工作'
+    && t.settings.privateFolder === '我的B' && t.settings.toolcFolder === '我的C', JSON.stringify(t.settings));
+  check('保存设置：弹窗关闭并归还焦点到齿轮',
+    mask.classList.contains('hidden') && document.activeElement === byId.get('workSettings'));
+  check('保存设置：弹出已保存 Toast',
+    byId.get('toastStack').children.length === toastBefore + 1
+    && byId.get('toastStack').children[byId.get('toastStack').children.length - 1].children[0].textContent === '设置已保存');
+
+  // 再次打开：回填已保存值；恢复默认只回填表单，不写存储
+  byId.get('workSettings').click();
+  check('再次打开回填已保存值',
+    filed('setSearchEngine').value === 'google' && filed('setRecentDays').value === '7'
+    && filed('setFaviconCdn').checked === true && filed('setWorkFolder').value === '我的工作');
+  byId.get('setReset').click();
+  check('恢复默认：只回填默认值到表单，不立即写存储',
+    filed('setSearchEngine').value === 'bing' && filed('setRecentDays').value === '14'
+    && filed('setFaviconCdn').checked === false && filed('setToolSource').value === 'auto'
+    && filed('setWorkFolder').value === '工具A' && filed('setPrivateFolder').value === '工具B'
+    && filed('setToolcFolder').value === '工具C'
+    && t.settings.searchEngine === 'google'
+    && syncValues.searchEngine === 'google');
+
+  // 保存默认值，恢复测试前置状态
+  submitSettings();
+  await tick(); await tick(); await tick();
+  check('恢复默认后再保存：写回默认值并关闭弹窗',
+    mask.classList.contains('hidden') && t.settings.searchEngine === 'bing'
+    && t.settings.recentDays === 14 && t.settings.faviconCdn === false
+    && JSON.stringify(syncValues) === JSON.stringify(t.SETTINGS_DEFAULTS), JSON.stringify(syncValues));
+
+  // 取消：不保存改动，关闭弹窗并归还焦点
+  byId.get('workSettings').click();
+  filed('setSearchEngine').value = 'baidu';
+  byId.get('setCancel').click();
+  check('取消：不写入存储、关闭弹窗、归还焦点',
+    mask.classList.contains('hidden') && t.settings.searchEngine === 'bing'
+    && syncValues.searchEngine === 'bing' && document.activeElement === byId.get('workSettings'));
+
+  // Esc 关闭弹窗（最上层）
+  byId.get('workSettings').click();
+  check('Esc 测试前弹窗已打开', !mask.classList.contains('hidden'));
+  documentListeners.keydown.forEach(l => l.fn({ key: 'Escape', preventDefault() {}, stopPropagation() {} }));
+  check('Esc 关闭设置弹窗并归还焦点', mask.classList.contains('hidden') && document.activeElement === byId.get('workSettings'));
+
+  // 点击遮罩关闭
+  byId.get('workSettings').click();
+  const maskEl = byId.get('settingsMask');
+  maskEl._listeners.click.forEach(fn => fn({ target: maskEl, currentTarget: maskEl }));
+  check('点遮罩关闭设置弹窗', mask.classList.contains('hidden'));
+}
+
 const norm = t.normalizeSettings({ searchEngine: 'xxx', recentDays: '999', faviconCdn: 'yes', toolSource: 'bad', workFolder: '  ', privateFolder: '我的B' });
 check('非法设置回退默认、天数钳制到 365',
   norm.searchEngine === 'bing' && norm.recentDays === 365 && norm.toolSource === 'auto'

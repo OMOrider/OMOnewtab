@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-18';
+const BUILD = '20261230-19';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINES, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -949,6 +949,93 @@ async function saveModal() {
   closeModal();
 }
 
+/* ---------- 设置弹窗（页内修改 chrome.storage.sync，保存后立即应用） ---------- */
+let settingsOpener = null;
+
+/** @param {any} s */
+function fillSettingsForm(s) {
+  el('setSearchEngine').value = s.searchEngine;
+  el('setRecentDays').value = String(s.recentDays);
+  el('setFaviconCdn').checked = !!s.faviconCdn;
+  el('setToolSource').value = s.toolSource;
+  el('setWorkFolder').value = s.workFolder;
+  el('setPrivateFolder').value = s.privateFolder;
+  el('setToolcFolder').value = s.toolcFolder;
+}
+
+function setSettingsError(text) {
+  el('setStatus').textContent = text || '';
+}
+
+function openSettings() {
+  if (el('settingsMask').classList.contains('hidden')) settingsOpener = document.activeElement || null;
+  fillSettingsForm(normalizeSettings(settings));
+  setSettingsError('');
+  el('settingsMask').classList.remove('hidden');
+  el('setSearchEngine').focus();
+}
+
+function closeSettings() {
+  if (el('settingsMask').classList.contains('hidden')) return;
+  el('settingsMask').classList.add('hidden');
+  setSettingsError('');
+  const opener = settingsOpener;
+  settingsOpener = null;
+  if (opener && opener.isConnected !== false && typeof opener.focus === 'function' && opener.offsetParent !== null) opener.focus();
+}
+
+/* 把新设置原地应用到当前页面：设置对象、搜索缓存、各工具面板与书签列表 */
+function applySettings(next) {
+  Object.assign(settings, normalizeSettings(next));
+  searchIndexCache = null;
+  renderWorkFolder();
+  renderPrivateFolder();
+  renderPrivateFolderC();
+  renderRightPanel();
+  renderTree();
+  if (searchState.open) renderSearchPanel();
+}
+
+async function saveSettings() {
+  const daysRaw = el('setRecentDays').value.trim();
+  const days = parseInt(daysRaw, 10);
+  if (!/^\d+$/.test(daysRaw) || !isFinite(days) || days < 1 || days > 365) {
+    setSettingsError('「最近添加」天数需为 1–365 的整数');
+    el('setRecentDays').focus();
+    return false;
+  }
+  const workFolder = el('setWorkFolder').value.trim();
+  const privateFolder = el('setPrivateFolder').value.trim();
+  const toolcFolder = el('setToolcFolder').value.trim();
+  if (!workFolder || !privateFolder || !toolcFolder) {
+    setSettingsError('工具文件夹名不能为空');
+    (!workFolder ? el('setWorkFolder') : !privateFolder ? el('setPrivateFolder') : el('setToolcFolder')).focus();
+    return false;
+  }
+  const next = normalizeSettings({
+    searchEngine: el('setSearchEngine').value,
+    recentDays: daysRaw,
+    faviconCdn: el('setFaviconCdn').checked === true,
+    toolSource: el('setToolSource').value,
+    workFolder: workFolder,
+    privateFolder: privateFolder,
+    toolcFolder: toolcFolder
+  });
+  setSettingsError('');
+  try {
+    if (!chrome.storage || !chrome.storage.sync) throw new Error('存储不可用');
+    await chrome.storage.sync.set(Object.assign({}, next));
+  } catch (err) {
+    setSettingsError('保存失败：' + ((err && err.message) || err));
+    return false;
+  }
+  fillSettingsForm(next);
+  applySettings(next);
+  closeSettings();
+  showToast('设置已保存');
+  return true;
+}
+
 /* ---------- 自定义右键菜单 ---------- */
 const ctxMenu = el('ctxMenu');
 let ctxOpener = null;   // 打开菜单前的焦点元素（Esc/选中后归还）
@@ -1410,14 +1497,8 @@ function bindSearch(input) {
 function bindEvents() {
   document.querySelectorAll('.search').forEach(bindSearch);
 
-  // 工作页右上角设置入口：直接打开扩展选项页；openOptionsPage 不可用时回退新标签打开 options.html
-  el('workSettings').addEventListener('click', () => {
-    if (chrome.runtime && typeof chrome.runtime.openOptionsPage === 'function') {
-      chrome.runtime.openOptionsPage();
-    } else {
-      window.open(chrome.runtime.getURL('options.html'), '_blank', 'noopener');
-    }
-  });
+  // 工作页右上角设置入口：打开页内设置弹窗（不跳转、不关闭标签页）
+  el('workSettings').addEventListener('click', openSettings);
 
   el('btnNew').addEventListener('click', () => openNew(null));   // 新建文件夹
   el('btnView').addEventListener('click', toggleViewMode);       // 分组/平铺切换
@@ -1426,6 +1507,26 @@ function bindEvents() {
   el('btnSave').addEventListener('click', saveModal);
   el('btnCancel').addEventListener('click', closeModal);
   el('modalMask').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
+  // 设置弹窗：点遮罩/取消关闭，表单提交即保存；Tab 焦点陷阱
+  el('settingsMask').addEventListener('click', e => { if (e.target === e.currentTarget) closeSettings(); });
+  el('setCancel').addEventListener('click', closeSettings);
+  el('setReset').addEventListener('click', () => { fillSettingsForm(SETTINGS_DEFAULTS); setSettingsError(''); });
+  el('settingsForm').addEventListener('submit', e => { e.preventDefault(); saveSettings(); });
+  el('settingsMask').addEventListener('keydown', e => {
+    if (e.key !== 'Tab') return;
+    const modal = el('settingsMask').querySelector('.modal');
+    if (!modal) return;
+    const focusables = [...modal.querySelectorAll('input, select, button')]
+      .filter(el => !el.disabled && el.offsetParent !== null);
+    if (!focusables.length) { e.preventDefault(); return; }
+    const first = focusables[0], last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !modal.contains(active)) { e.preventDefault(); last.focus(); }
+    } else if (active === last || !modal.contains(active)) {
+      e.preventDefault(); first.focus();
+    }
+  });
   // 弹窗无障碍：Tab / Shift+Tab 焦点陷阱（只在弹窗内可见控件间循环）；
   // 弹窗里任意输入框回车即保存（下拉框/按钮保留自己的行为）
   el('modalMask').addEventListener('keydown', e => {
@@ -1484,6 +1585,7 @@ function bindEvents() {
     if (e.key !== 'Escape') return;
     // Esc 逐层关闭：只处理当前最上层，不同时关掉下面几层
     if (!ctxMenu.classList.contains('hidden')) { hideMenu({ restoreFocus: true }); return; }
+    if (!el('settingsMask').classList.contains('hidden')) { closeSettings(); return; }
     if (!el('modalMask').classList.contains('hidden')) { closeModal(); return; }
     if (multiMode) exitMultiMode();
   });
@@ -1682,7 +1784,10 @@ loadSettings().then(() => {
 if (chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'sync') return;
+    const before = JSON.stringify(settings);
     loadSettings().then(() => {
+      // 本页刚保存过（已即时应用）或值没变：不重复重绘
+      if (JSON.stringify(settings) === before) return;
       searchIndexCache = null;
       renderWorkFolder();
       renderPrivateFolder();
@@ -1703,4 +1808,4 @@ console.log('[OMOnewtab] build', BUILD);
 
 
 /* 仅测试使用：tools/smoke.mjs 通过动态 import 读取这些内部引用 */
-export const __test = { BUILD, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu };
+export const __test = { BUILD, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings };

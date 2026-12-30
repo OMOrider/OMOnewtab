@@ -283,11 +283,74 @@ try {
   check('启动时自动聚焦搜索框', boot.focused === 'search', String(boot.focused));
   check('roving tabindex：整张收藏列表只有一个 Tab 停靠点', boot.activeStop === 1, String(boot.activeStop));
 
-  /* ---- 工作页右上角设置入口 ---- */
+  /* ---- 工作页右上角设置入口 + 页内设置弹窗 ---- */
   const settingsBtn = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const w = document.getElementById('pageWork').getBoundingClientRect(); return JSON.stringify({ exists: !!b, visible: b.offsetParent !== null, title: b.getAttribute('title'), aria: b.getAttribute('aria-label'), inWork: document.getElementById('pageWork').contains(b), rightGap: Math.round(w.right - r.right), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }); })()`));
   check('工作页右上角有设置按钮（36px 热区、贴视口右上角）', settingsBtn.exists && settingsBtn.visible && settingsBtn.title === '设置' && settingsBtn.aria === '打开设置' && settingsBtn.inWork && settingsBtn.rightGap >= 0 && settingsBtn.rightGap <= 40 && settingsBtn.top <= 40 && settingsBtn.w === 36 && settingsBtn.h === 36, JSON.stringify(settingsBtn));
+  await ev(`document.getElementById('workSettings').focus(); document.getElementById('workSettings').click()`);
+  await sleep(200);
+  const modalOpen = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), role: document.querySelector('#settingsMask .modal').getAttribute('role'), ariaModal: document.querySelector('#settingsMask .modal').getAttribute('aria-modal'), labeled: document.querySelector('#settingsMask .modal').getAttribute('aria-labelledby'), active: document.activeElement && document.activeElement.id, optionsOpened: window.__optionsOpened, engine: document.getElementById('setSearchEngine').value, days: document.getElementById('setRecentDays').value, cdn: document.getElementById('setFaviconCdn').checked, workFolder: document.getElementById('setWorkFolder').value, rect: (() => { const r = document.querySelector('#settingsMask .modal').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), visible: r.height > 0 && r.width > 0 }; })() })`));
+  check('点齿轮打开页内设置弹窗（不跳选项页、不打开新标签）', !modalOpen.hidden && modalOpen.role === 'dialog' && modalOpen.ariaModal === 'true' && modalOpen.labeled === 'settingsTitle' && modalOpen.optionsOpened === 0 && modalOpen.rect.visible, JSON.stringify(modalOpen));
+  check('设置弹窗自动聚焦首项且按当前设置回填', modalOpen.active === 'setSearchEngine' && modalOpen.engine === 'bing' && modalOpen.days === '14' && modalOpen.cdn === false && modalOpen.workFolder === '工具A', JSON.stringify(modalOpen));
+
+  // 校验：非法天数 / 空文件夹名都不写存储、不关弹窗
+  await ev(`document.getElementById('setRecentDays').value = '0'; document.getElementById('setSave').click()`);
+  await sleep(250);
+  const modalInvalid = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), status: document.getElementById('setStatus').textContent, sets: window.__storageSets, active: document.activeElement && document.activeElement.id, raw: localStorage.getItem('omo_stub_sync') })`));
+  check('设置弹窗校验非法天数：留在弹窗、聚焦天数、不写存储', !modalInvalid.hidden && /1[–-]365/.test(modalInvalid.status) && modalInvalid.sets === 0 && modalInvalid.active === 'setRecentDays' && !modalInvalid.raw, JSON.stringify(modalInvalid));
+  await ev(`document.getElementById('setRecentDays').value = '7'; document.getElementById('setWorkFolder').value = '  '; document.getElementById('setSave').click()`);
+  await sleep(250);
+  const modalEmpty = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), status: document.getElementById('setStatus').textContent, sets: window.__storageSets, active: document.activeElement && document.activeElement.id })`));
+  check('设置弹窗校验空文件夹名：留在弹窗、聚焦对应输入框、不写存储', !modalEmpty.hidden && modalEmpty.status.includes('工具文件夹名不能为空') && modalEmpty.sets === 0 && modalEmpty.active === 'setWorkFolder', JSON.stringify(modalEmpty));
+
+  // 合法保存：页内即时应用（不刷新）、关闭弹窗、焦点归还齿轮、Toast 提示
+  await ev(`window.__modalMarker = 'kept'; document.getElementById('setRecentDays').value = '7'; document.getElementById('setSearchEngine').value = 'google'; document.getElementById('setFaviconCdn').checked = true; document.getElementById('setToolSource').value = 'auto'; document.getElementById('setWorkFolder').value = '工具A'; document.getElementById('setPrivateFolder').value = '工具B'; document.getElementById('setToolcFolder').value = '工具C'; document.getElementById('setSave').click()`);
+  await sleep(700);
+  const modalSaved = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), marker: window.__modalMarker, sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')), active: document.activeElement && document.activeElement.id, toast: [...document.querySelectorAll('#toastStack .toast-text')].map(n => n.textContent).join('|') })`));
+  check('设置弹窗保存：页内即时生效、不刷新页面、关闭弹窗并归还焦点到齿轮', modalSaved.hidden && modalSaved.marker === 'kept' && modalSaved.sets === 1 && modalSaved.raw.searchEngine === 'google' && modalSaved.raw.recentDays === 7 && modalSaved.raw.faviconCdn === true && modalSaved.active === 'workSettings', JSON.stringify(modalSaved));
+  check('设置保存后弹出 Toast 提示', modalSaved.toast.includes('设置已保存'), modalSaved.toast);
+
+  // 再次打开回填已保存值；恢复默认仅回填表单，不立即写存储
   await ev(`document.getElementById('workSettings').click()`);
-  check('点击设置按钮直接调用 openOptionsPage', await ev(`window.__optionsOpened`) === 1, String(await ev(`window.__optionsOpened`)));
+  await sleep(200);
+  const modalReopen = JSON.parse(await ev(`JSON.stringify({ engine: document.getElementById('setSearchEngine').value, days: document.getElementById('setRecentDays').value, cdn: document.getElementById('setFaviconCdn').checked, source: document.getElementById('setToolSource').value })`));
+  check('设置弹窗再次打开回填已保存值', modalReopen.engine === 'google' && modalReopen.days === '7' && modalReopen.cdn === true && modalReopen.source === 'auto', JSON.stringify(modalReopen));
+  await ev(`document.getElementById('setReset').click()`);
+  await sleep(150);
+  const afterReset = JSON.parse(await ev(`JSON.stringify({ engine: document.getElementById('setSearchEngine').value, days: document.getElementById('setRecentDays').value, cdn: document.getElementById('setFaviconCdn').checked, sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
+  check('设置弹窗「恢复默认」只回填表单、不立即写存储', afterReset.engine === 'bing' && afterReset.days === '14' && afterReset.cdn === false && afterReset.sets === 1 && afterReset.raw.searchEngine === 'google', JSON.stringify(afterReset));
+  // 保存默认值，恢复后续测试（选项页默认值）的前置条件
+  await ev(`document.getElementById('setSave').click()`);
+  await sleep(700);
+  const modalDefaultsSaved = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')), active: document.activeElement && document.activeElement.id })`));
+  check('设置弹窗保存默认值：写回默认并关闭、恢复测试前置状态', modalDefaultsSaved.hidden && modalDefaultsSaved.sets === 2 && modalDefaultsSaved.raw.searchEngine === 'bing' && modalDefaultsSaved.raw.recentDays === 14 && modalDefaultsSaved.raw.faviconCdn === false && modalDefaultsSaved.raw.toolSource === 'auto' && modalDefaultsSaved.active === 'workSettings', JSON.stringify(modalDefaultsSaved));
+
+  // 取消不保存 / Esc 关闭 / 点遮罩关闭 / Tab 焦点陷阱
+  await ev(`document.getElementById('workSettings').click()`);
+  await sleep(150);
+  await ev(`document.getElementById('setSearchEngine').value = 'baidu'; document.getElementById('setCancel').click()`);
+  await sleep(150);
+  const afterCancel = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), active: document.activeElement && document.activeElement.id, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
+  check('设置弹窗「取消」不保存并归还焦点到齿轮', afterCancel.hidden && afterCancel.active === 'workSettings' && afterCancel.raw.searchEngine === 'bing', JSON.stringify(afterCancel));
+  await ev(`document.getElementById('workSettings').click()`);
+  await sleep(150);
+  await key('Escape');
+  await sleep(150);
+  const afterEsc = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), active: document.activeElement && document.activeElement.id })`));
+  check('Esc 关闭设置弹窗并归还焦点到齿轮', afterEsc.hidden && afterEsc.active === 'workSettings', JSON.stringify(afterEsc));
+  await ev(`document.getElementById('workSettings').click()`);
+  await sleep(150);
+  await ev(`document.getElementById('settingsMask').click()`);
+  await sleep(150);
+  const afterMask = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), active: document.activeElement && document.activeElement.id })`));
+  check('点击遮罩关闭设置弹窗', afterMask.hidden && afterMask.active === 'workSettings', JSON.stringify(afterMask));
+  await ev(`document.getElementById('workSettings').click()`);
+  await sleep(150);
+  let insideAll = true;
+  for (let i = 0; i < 16; i++) { await key('Tab'); insideAll = insideAll && await ev(`!!document.activeElement && document.getElementById('settingsMask').contains(document.activeElement)`); }
+  check('设置弹窗 Tab 焦点陷阱：16 次 Tab 不逃出弹窗', insideAll);
+  await key('Escape');
+  await sleep(150);
+  check('焦点陷阱测试后 Esc 正常关闭弹窗', await ev(`document.getElementById('settingsMask').classList.contains('hidden')`) === true);
 
   /* ---- roving 键盘导航 ---- */
   const nav = await ev(`(() => {
@@ -407,14 +470,14 @@ try {
 
   /* ---- favicon 隐私：默认零第三方请求 → 占位；开启后才请求 CDN ---- */
   const cdnReqs = () => requests.filter(u => u.includes('cravatar.cn') || u.includes('icon.horse'));
-  let cdnCount = cdnReqs().length;
+  const cdnBaseline = cdnReqs().length;   // 以当前为基线（前面设置弹窗测试曾开启过在线图标）
   let placeholders = await ev(`document.querySelectorAll('#bookmarkList .bm-ico-fallback').length`);
   const imgRows = await ev(`document.querySelectorAll('#bookmarkList .bm-row').length`);
-  check('默认不向第三方 CDN 发 favicon 请求，本地失败显示首字母占位', cdnCount === 0 && placeholders >= imgRows - 1, JSON.stringify({ cdnCount, placeholders, imgRows }));
+  check('默认不向第三方 CDN 发 favicon 请求，本地失败显示首字母占位', cdnReqs().length === cdnBaseline && placeholders >= imgRows - 1, JSON.stringify({ baseline: cdnBaseline, cdnCount: cdnReqs().length, placeholders, imgRows }));
   await ev(`window.__setSync({ faviconCdn: true })`);
   await sleep(900);
-  cdnCount = cdnReqs().length;
-  check('开启在线图标补全后才请求 CDN（仅携带域名）', cdnCount > 0 && cdnReqs().some(u => u.includes('react.dev') || u.includes('four.example')), JSON.stringify({ cdnCount, sample: cdnReqs().slice(-2) }));
+  const cdnAfterOn = cdnReqs().length;
+  check('开启在线图标补全后才请求 CDN（仅携带域名）', cdnAfterOn > cdnBaseline && cdnReqs().slice(cdnBaseline).some(u => u.includes('react.dev') || u.includes('four.example')), JSON.stringify({ baseline: cdnBaseline, cdnCount: cdnAfterOn, sample: cdnReqs().slice(-2) }));
   await ev(`window.__setSync({ faviconCdn: false })`);
   await sleep(900);
   const afterOff = cdnReqs().length;
