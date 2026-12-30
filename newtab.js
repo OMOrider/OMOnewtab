@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-22';
+const BUILD = '20261230-23';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINES, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -1266,10 +1266,10 @@ function renderRightPanel() {
   renderRecent();
 }
 
-/* ---------- 两页结构：工作页 / 私人页 ---------- */
-const PAGES = ['pageWork', 'pagePrivate'];
+/* ---------- 三页结构：首页 / 工作页 / 私人页 ---------- */
+const PAGES = ['pageHome', 'pageWork', 'pagePrivate'];
 
-/* 布局模式：宽屏（>880px）= 纯翻页模式，两页都能装进视口、只有页内容器自己滚；
+/* 布局模式：宽屏（>880px）= 纯翻页模式，三页都能装进视口、只有页内容器自己滚；
  * 窄屏（≤880px）= 原生文档滚动（style.css 里三栏堆叠、收藏列表不再限高）。
  * 窄屏下绝不能再拦截滚轮或把滚动吸回页顶，否则长页面的下半部分根本滚不到。
  * 断点必须与 style.css 的 @media (max-width: 880px) 保持一致。 */
@@ -1310,7 +1310,6 @@ window.addEventListener('scroll', () => {
 }, { passive: true });
 
 function setupPageNav() {
-  const pageWork = el('pageWork');
   const pagePrivate = el('pagePrivate');
 
   // 底部指示点：点击跳页，滚动时高亮当前页
@@ -1333,8 +1332,10 @@ function setupPageNav() {
       if (en.isIntersecting) setActiveDot(en.target.id);
     });
   }, { threshold: 0.4 });
-  obs.observe(pageWork);
-  obs.observe(pagePrivate);
+  PAGES.forEach(id => {
+    const node = el(id);
+    if (node && typeof obs.observe === 'function') obs.observe(node);
+  });
 
   // 侧边栏/收藏夹列表/右侧栏滚轮统一处理（捕获阶段）：源头截断 + 滚到头时取消默认行为
   // （关键：不 preventDefault 时浏览器会把滚动「链式传导」到页面，绕过所有 JS 逻辑）
@@ -1604,9 +1605,10 @@ function bindEvents() {
     items[next].focus();
   });
 
-  // 空白处右键 → 新建文件夹（仅第二页收藏区；第一页不拦截右键，保持浏览器默认菜单）
+  // 空白处右键 → 新建文件夹（仅私人页收藏区；首页/工作页不拦截右键，保持浏览器默认菜单）
   document.addEventListener('contextmenu', e => {
-    if (/** @type {Element} */ (e.target).closest('#pageWork')) return;   // 第一页：无自定义右键
+    const ctxTarget = /** @type {Element} */ (e.target);
+    if (!ctxTarget.closest('#pagePrivate')) return;   // 只有私人页有自定义右键
     // 输入控件保留浏览器原生菜单，否则搜索框里右键出不来「粘贴」
     if (/** @type {Element} */ (e.target).closest('input, textarea, select, [contenteditable="true"]')) return;
     e.preventDefault();
@@ -1806,7 +1808,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) updateClock();
 });
 bindEvents();
-el('search').focus();          // 新标签页打开即可直接输入，不用先点搜索框
+// 首页（第一页）是默认落地页：不再自动聚焦工作页的搜索框，避免一打开就被滚到第二页
 updateViewBtn();              // 启动时按记忆的模式更新切换按钮文字
 setupPageNav();
 // 先读取设置（chrome.storage.sync），再按设置渲染各面板，避免先按默认值闪一下
@@ -1845,4 +1847,4 @@ console.log('[OMOnewtab] build', BUILD);
 
 
 /* 仅测试使用：tools/smoke.mjs 通过动态 import 读取这些内部引用 */
-export const __test = { BUILD, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings };
+export const __test = { BUILD, PAGES, currentPage, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings };

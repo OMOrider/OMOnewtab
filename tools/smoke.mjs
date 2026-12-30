@@ -207,8 +207,12 @@ const all = t.allBookmarks().map(b => b.title);
 check('移动设备书签被排除', !all.includes('M'), JSON.stringify(all));
 check('可见书签数 = 2', all.length === 2, String(all.length));
 check('rootChildren 排除 id 3', t.rootChildren().every(c => c.id !== '3'));
-check('启动时自动聚焦搜索框', document.activeElement === document.getElementById('search'));
-check('搜索框带 autofocus 属性', /<input id="search"[^>]*autofocus/.test(html));
+check('三页结构：PAGES = 首页 / 工作页 / 私人页', JSON.stringify(t.PAGES) === JSON.stringify(['pageHome', 'pageWork', 'pagePrivate']));
+check('不再自动聚焦搜索框（首页落地不被滚到第二页）', document.activeElement !== document.getElementById('search'));
+check('搜索框不再带 autofocus 属性', !/<input id="search"[^>]*autofocus/.test(html));
+check('首页 / 工作页 / 私人页三节依次排列',
+  /<section id="pageHome"[^>]*class="page page-home"[^>]*aria-label="首页"[\s\S]*?<section id="pageWork"[^>]*class="page page-work"[^>]*aria-label="工作页"[\s\S]*?<section id="pagePrivate"[^>]*class="page page-private"[^>]*aria-label="私人页"/.test(html));
+check('首页占位样式居中且不溢出', /\.page-home \.page-inner\s*\{[^}]*min-height:\s*100vh[^}]*justify-content:\s*center/.test(css));
 
 // —— 工作页右上角设置入口：打开页内设置弹窗（静态结构断言，交互在后文设置区测试） ——
 {
@@ -900,9 +904,11 @@ check('收起文件夹后仍只有一个停靠点', tabStops().length === 1, JSO
 // —— 弹窗/菜单无障碍：角色语义、焦点陷阱、焦点归还、圆点热区 ——
 check('弹窗声明为模态对话框', /<div class="modal"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="modalTitle"/.test(html));
 check('右键菜单声明 menu 语义', /id="ctxMenu"[^>]*role="menu"/.test(html));
-check('翻页圆点带 aria-label 与 aria-current',
-  /data-target="pageWork"[^>]*aria-label="工作页"[^>]*aria-current="page"/.test(html)
+check('三页翻页圆点带 aria-label 与 aria-current（首页默认高亮）',
+  /data-target="pageHome"[^>]*class="active"[^>]*aria-label="首页"[^>]*aria-current="page"/.test(html)
+  && /data-target="pageWork"[^>]*aria-label="工作页"/.test(html)
   && /data-target="pagePrivate"[^>]*aria-label="私人页"/.test(html));
+check('右键新建文件夹只在私人页生效', /closest\('#pagePrivate'\)\) return;/.test(code));
 check('纯图标/图标下拉补齐 aria-label', /id="searchClear"[^>]*aria-label="清空搜索"/.test(html) && /id="sortSel"[^>]*aria-label="排序方式"/.test(html));
 check('圆点热区 24px、视觉圆点仍 7px',
   /\.page-dots button\s*\{[^}]*width:\s*24px[^}]*height:\s*24px/.test(css)

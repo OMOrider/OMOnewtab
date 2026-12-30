@@ -274,14 +274,25 @@ try {
     build: document.querySelector('.foot-build') && document.querySelector('.foot-build').textContent,
     rows: document.querySelectorAll('#bookmarkList .bm-row').length,
     sections: document.querySelectorAll('#bookmarkList .bm-section').length,
-    focused: document.activeElement && document.activeElement.id,
+    focused: document.activeElement && (document.activeElement.id || document.activeElement.tagName),
     activeStop: [...document.querySelectorAll('#bookmarkList .bm-section-head, #bookmarkList .bm-row, #bookmarkList .bm-folder-row')].filter(r => r.tabIndex === 0).length,
     rowTitles: [...document.querySelectorAll('#bookmarkList .bm-row .bm-title')].map(n => n.textContent)
+    ,pages: [...document.querySelectorAll('section.page')].map(s => s.id)
+    ,nav: [...document.querySelectorAll('#pageNav button')].map(b => b.getAttribute('aria-label'))
+    ,activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0]
+    ,scrollY: window.scrollY
   })`));
   check('页面模块正常启动且构建标记正确', /OMOnewtab \d{8}-\d+/.test(boot.build || ''), boot.build);
   check('收藏夹按分组渲染，移动设备书签被排除', boot.rows >= 3 && boot.sections >= 2 && !boot.rowTitles.includes('M'), JSON.stringify({ rows: boot.rows, sections: boot.sections }));
-  check('启动时自动聚焦搜索框', boot.focused === 'search', String(boot.focused));
+  check('三页结构：首页 → 工作页 → 私人页，底部圆点同名并默认高亮首页', boot.pages.join(',') === 'pageHome,pageWork,pagePrivate' && boot.nav.join(',') === '首页,工作页,私人页' && boot.activeDot === '首页', JSON.stringify({ pages: boot.pages, nav: boot.nav, activeDot: boot.activeDot }));
+  check('启动停留在首页且不自动聚焦下方搜索框', boot.scrollY === 0 && boot.focused !== 'search', JSON.stringify({ scrollY: boot.scrollY, focused: boot.focused }));
   check('roving tabindex：整张收藏列表只有一个 Tab 停靠点', boot.activeStop === 1, String(boot.activeStop));
+
+  /* ---- 从首页翻到工作页（圆点整页翻转） ---- */
+  await ev(`document.querySelector('#pageNav button[data-target="pageWork"]').click()`);
+  await sleep(900);
+  const onWork = JSON.parse(await ev(`JSON.stringify({ y: window.scrollY, workTop: document.getElementById('pageWork').offsetTop, activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0] })`));
+  check('点圆点从首页翻到工作页并高亮当前页', Math.abs(onWork.y - onWork.workTop) <= 2 && onWork.activeDot === '工作页', JSON.stringify(onWork));
 
   /* ---- 工作页右上角设置入口 + 页内设置弹窗 ---- */
   const settingsBtn = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const w = document.getElementById('pageWork').getBoundingClientRect(); return JSON.stringify({ exists: !!b, visible: b.offsetParent !== null, title: b.getAttribute('title'), aria: b.getAttribute('aria-label'), inWork: document.getElementById('pageWork').contains(b), rightGap: Math.round(w.right - r.right), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }); })()`));

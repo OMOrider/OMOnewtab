@@ -758,7 +758,7 @@ body {
 
 .toast-action:hover { background: rgba(255, 255, 255, 0.3); }
 
-/* ===== 双页布局（工作页 / 私人页，上下翻页） ===== */
+/* ===== 三页布局（首页 / 工作页 / 私人页，上下翻页） ===== */
 html {
   scrollbar-width: none;          /* Firefox 隐藏滚动条 */
 }
@@ -785,6 +785,28 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   width: 100%;
   max-width: 760px;
   padding: clamp(32px, 8vh, 64px) clamp(16px, 5vw, 24px) 88px;
+}
+
+/* 首页：当前为占位页（元素待规划），先只放一个居中的页名提示 */
+.page-home .page-inner {
+  max-width: none;
+  min-height: 100vh;
+  padding: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.home-placeholder { text-align: center; }
+.home-title {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: var(--text);
+}
+.home-hint {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-sub);
 }
 
 /* 工作页：三栏对称布局，中间内容居中 */

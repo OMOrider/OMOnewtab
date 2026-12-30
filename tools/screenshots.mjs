@@ -207,6 +207,9 @@ try {
   await sleep(1500);
   for (let i = 0; i < 40; i++) { if (await ev(`!!document.querySelector('#bookmarkList .bm-row')`)) break; await sleep(150); }
   await sleep(3500);   // 等待真实 favicon 从 CDN 加载/降级完成
+  // 首页是默认落地页：先点圆点翻到工作页再截图
+  await ev(`document.querySelector('#pageNav button[data-target="pageWork"]').click()`);
+  await sleep(1000);
   await shot('01-work.png', 1440, 900);
 
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
