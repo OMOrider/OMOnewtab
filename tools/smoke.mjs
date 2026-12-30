@@ -80,6 +80,7 @@ class FakeEl {
   getBoundingClientRect() { return { top: 0, left: 0, right: 1200, bottom: 800, width: 1200, height: 800 }; }
   setAttribute(k, v) { this._attrs[k] = String(v); }
   getAttribute(k) { return Object.prototype.hasOwnProperty.call(this._attrs, k) ? this._attrs[k] : null; }
+  removeAttribute(k) { delete this._attrs[k]; }
 }
 
 const byId = new Map();
@@ -91,7 +92,7 @@ const document = {
     if (!byId.has(id)) {
       const e = new FakeEl();
       e.id = id;
-      if (id === 'modalMask' || id === 'ctxMenu') e.classList.add('hidden');   // 与 newtab.html 初始状态一致
+      if (id === 'modalMask' || id === 'ctxMenu' || id === 'searchPanel') e.classList.add('hidden');   // 与 newtab.html 初始状态一致
       byId.set(id, e);
     }
     return byId.get(id);
@@ -175,7 +176,9 @@ vm.runInContext(code + `
   renderTree, isRootId, sortFlatItems, setSortMode, updateClock,
   barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode,
   showToast, deleteNode, multiDelete, selectedEntries,
-  expanded, loadExpanded, saveExpanded, EXPANDED_KEY
+  expanded, loadExpanded, saveExpanded, EXPANDED_KEY,
+  parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates,
+  renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow
 };`, sandbox);
 
 const tick = () => new Promise(r => setImmediate(r));
@@ -456,6 +459,96 @@ t.saveExpanded();
 check('saveExpanded 写出当前展开集合', JSON.parse(storage.get('newtab_expanded')).includes('12'), storage.get('newtab_expanded'));
 t.expanded.delete('12');
 storage.delete(t.EXPANDED_KEY);
+
+// —— 命令面板：解析 / 检索 / 键盘交互 ——
+const p1 = t.parseSearchQuery('g react hooks');
+check('前缀 g → Google 且关键词去掉前缀', p1.engine === 'google' && p1.keyword === 'react hooks' && !p1.openUrl, JSON.stringify(p1));
+const p2 = t.parseSearchQuery('bd 天气');
+check('前缀 bd → 百度', p2.engine === 'baidu' && p2.keyword === '天气', JSON.stringify(p2));
+const p3 = t.parseSearchQuery('github.com');
+check('网址输入识别为直接打开', p3.openUrl === 'https://github.com/', JSON.stringify(p3));
+const p4 = t.parseSearchQuery('g github.com');
+check('带前缀时不当作网址直开', p4.openUrl === '' && p4.engine === 'google', JSON.stringify(p4));
+const p5 = t.parseSearchQuery('hello world');
+check('普通文本按默认必应搜索', p5.engine === 'bing' && !p5.openUrl, JSON.stringify(p5));
+check('搜索 URL 编码正确', t.searchHref('a b', 'baidu').includes('baidu.com/s?wd=a%20b'), t.searchHref('a b', 'baidu'));
+
+const cands = t.buildSearchCandidates();
+check('候选包含书签与工具', cands.some(c => c.kind === 'bookmark') && cands.some(c => c.kind === 'tool'), String(cands.length));
+check('候选按 URL 去重', new Set(cands.map(c => c.url)).size === cands.length, String(cands.length));
+const ranked = t.rankCandidates(cands, 'a');
+check('标题完全匹配排最前', ranked[0] && ranked[0].title === 'A', ranked[0] && ranked[0].title);
+check('多词 AND 匹配', t.rankCandidates(cands, '邮箱 mail').some(c => c.title === '邮箱') && t.rankCandidates(cands, 'zzzz').length === 0,
+  JSON.stringify(t.rankCandidates(cands, '邮箱 mail').map(c => c.title)));
+check('结果最多 8 条', t.rankCandidates(cands, 'com').length > 0 && t.rankCandidates(cands, 'com').length <= 8,
+  String(t.rankCandidates(cands, 'com').length));
+check('搜索框/面板无障碍属性齐全',
+  /<input id="search"[^>]*role="combobox"/.test(html) && /aria-controls="searchPanel"/.test(html) && /id="searchPanel"[^>]*role="listbox"/.test(html));
+
+// 用假 DOM 搭出 search-wrap > input + 清空按钮，手动绑定 bindSearch
+const searchEl = document.getElementById('search');
+const wrapEl = new FakeEl('div');
+wrapEl.className = 'search-wrap';
+const clearEl = new FakeEl('button');
+clearEl.className = 'search-clear hidden';
+wrapEl.appendChild(searchEl);
+wrapEl.appendChild(clearEl);
+searchEl.className = 'search';
+searchEl.parentElement = wrapEl;
+t.bindSearch(searchEl);
+const typeSearch = (v) => { searchEl.value = v; searchEl._listeners.input.forEach(fn => fn({ target: searchEl })); };
+const keySearch = (key) => {
+  const ev = { key, isComposing: false, prevented: 0, stopped: 0, preventDefault() { this.prevented++; }, stopPropagation() { this.stopped++; } };
+  searchEl._listeners.keydown.forEach(fn => fn(ev));
+  return ev;
+};
+const panelEl = document.getElementById('searchPanel');
+
+typeSearch('A');
+check('输入后打开面板并高亮第一条本地结果', t.searchState.open && t.searchState.rows[0].type === 'item' && t.searchState.active === 0,
+  JSON.stringify(t.searchState.rows.map(r => r.type)));
+check('面板已显示且 aria-expanded=true', !panelEl.classList.contains('hidden') && searchEl.getAttribute('aria-expanded') === 'true');
+check('结果行 role=option', document.getElementById('searchResults').querySelectorAll('.search-row').some(r => r.getAttribute('role') === 'option'));
+const firstTitle = document.getElementById('searchResults').querySelectorAll('.search-title')[0];
+check('命中片段用 <mark> 高亮', !!firstTitle && firstTitle.children.some(c => c.tagName === 'MARK'), firstTitle && firstTitle.children.map(c => c.tagName).join(','));
+const beforeOpen = opened.length;
+keySearch('Enter');
+check('回车打开本地第一条结果', opened.length === beforeOpen + 1 && opened.at(-1) === 'https://a.com/', JSON.stringify(opened.slice(-1)));
+check('回车后收起面板', panelEl.classList.contains('hidden') && searchEl.getAttribute('aria-expanded') === 'false');
+
+typeSearch('github.com');
+check('网址输入默认高亮“打开”行', t.searchState.rows[0].type === 'open' && t.searchState.active === 0, JSON.stringify(t.searchState.rows.map(r => r.type)));
+const before2 = opened.length;
+keySearch('Enter');
+check('网址回车直接打开规范化网址', opened.length === before2 + 1 && opened.at(-1) === 'https://github.com/', JSON.stringify(opened.slice(-1)));
+
+typeSearch('g react');
+check('前缀 g 时底部搜索行用 Google', t.searchState.rows.at(-1).type === 'search' && t.searchState.rows.at(-1).engine === 'google');
+const before3 = opened.length;
+keySearch('Enter');
+check('前缀 g 回车走 Google 搜索', opened.length === before3 + 1 && opened.at(-1) === 'https://www.google.com/search?q=react', JSON.stringify(opened.slice(-1)));
+
+typeSearch('g a');
+check('前缀 g 且有本地匹配时仍默认高亮搜索行',
+  t.searchState.rows.length > 1 && t.searchState.rows[0].type === 'item' && t.searchState.active === t.searchState.rows.length - 1,
+  JSON.stringify(t.searchState.rows.map(r => r.type)) + ' active=' + t.searchState.active);
+const before4 = opened.length;
+keySearch('Enter');
+check('前缀 g 且本地有匹配时回车仍走 Google', opened.length === before4 + 1 && opened.at(-1) === 'https://www.google.com/search?q=a', JSON.stringify(opened.slice(-1)));
+
+typeSearch('com');
+check('多结果时默认高亮第一条', t.searchState.active === 0 && t.searchState.rows.length > 1, String(t.searchState.rows.length));
+keySearch('ArrowDown');
+check('↓ 移动高亮', t.searchState.active === 1, String(t.searchState.active));
+keySearch('ArrowUp');
+check('↑ 移回第一条', t.searchState.active === 0, String(t.searchState.active));
+
+typeSearch('A');
+t.enterMultiMode('11');
+const escEv = keySearch('Escape');
+check('Esc 收起面板且不穿透', panelEl.classList.contains('hidden') && escEv.stopped === 1 && escEv.prevented === 1, JSON.stringify({ stopped: escEv.stopped, prevented: escEv.prevented }));
+check('Esc 收面板后仍在多选模式', document.body.classList.contains('multi-mode'));
+t.exitMultiMode();
 
 console.log(fail.length ? '\n失败: ' + fail.join(', ') : '\n全部通过');
 process.exit(fail.length ? 1 : 0);

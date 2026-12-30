@@ -22,10 +22,18 @@
               </span>
               <input id="search" class="search" type="text"
                      placeholder="输入网址或搜索词，回车直达…"
-                     autocomplete="off" spellcheck="false" autofocus>
+                     autocomplete="off" spellcheck="false" autofocus
+                     role="combobox" aria-label="搜索或打开网址"
+                     aria-expanded="false" aria-controls="searchPanel"
+                     aria-autocomplete="list">
               <button id="searchClear" class="search-clear hidden" type="button" title="清空">
                 <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
               </button>
+              <!-- 命令面板：本地书签/工具即时结果 + 底部固定的网页搜索行 -->
+              <div id="searchPanel" class="search-panel hidden" role="listbox" aria-label="搜索结果">
+                <div id="searchResults" class="search-results" role="presentation"></div>
+                <div id="searchFooter" class="search-footer" role="presentation"></div>
+              </div>
             </div>
           </div>
           <div class="tool-block">

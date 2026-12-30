@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-5';
+const BUILD = '20261230-6';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -95,7 +95,9 @@ const SVG = {
   chevron: '<svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   folder: '<svg viewBox="0 0 16 16"><path d="M2 3.5h4.2l1.6 2H14v7.2H2z" fill="currentColor" opacity="0.85"/></svg>',
   edit: '<svg viewBox="0 0 16 16"><path d="M11.3 2.3a1.1 1.1 0 0 1 1.6 0l.8.8a1.1 1.1 0 0 1 0 1.6L6 12.4 3 13l.6-3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
-  trash: '<svg viewBox="0 0 16 16"><path d="M3 4h10M6.5 4V2.9c0-.5.4-.9.9-.9h1.2c.5 0 .9.4.9.9V4M4.5 4l.6 8.9c0 .6.5 1.1 1.1 1.1h3.6c.6 0 1.1-.5 1.1-1.1L11.5 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>'
+  trash: '<svg viewBox="0 0 16 16"><path d="M3 4h10M6.5 4V2.9c0-.5.4-.9.9-.9h1.2c.5 0 .9.4.9.9V4M4.5 4l.6 8.9c0 .6.5 1.1 1.1 1.1h3.6c.6 0 1.1-.5 1.1-1.1L11.5 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+  search: '<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  open: '<svg viewBox="0 0 16 16"><path d="M6 3h7v7M13 3L5 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 };
 
 /* ---------- 时钟 / 日期 ---------- */
@@ -115,16 +117,308 @@ function updateClock() {
   }
 }
 
-/* ---------- 搜索栏 ---------- */
-function resolveUrl(input) {
+/* ---------- 搜索栏 / 命令面板 ---------- */
+/* 搜索引擎：默认必应；可用前缀临时切换（前缀后必须跟空格） */
+const SEARCH_ENGINES = {
+  bing:       { name: '必应',       url: q => 'https://www.bing.com/search?q=' + encodeURIComponent(q) },
+  google:     { name: 'Google',     url: q => 'https://www.google.com/search?q=' + encodeURIComponent(q) },
+  baidu:      { name: '百度',       url: q => 'https://www.baidu.com/s?wd=' + encodeURIComponent(q) },
+  duckduckgo: { name: 'DuckDuckGo', url: q => 'https://duckduckgo.com/?q=' + encodeURIComponent(q) }
+};
+const SEARCH_PREFIXES = {
+  g: 'google', google: 'google',
+  bd: 'baidu', baidu: 'baidu',
+  bing: 'bing',
+  ddg: 'duckduckgo', duckduckgo: 'duckduckgo'
+};
+const SEARCH_LIMIT = 8;   // 本地结果最多展示条数（底部网页搜索行固定保留）
+
+/* 输入像网址时返回规范化 href，否则返回空串 */
+function urlLikeHref(input) {
   try {
     const u = new URL(input);
     if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
   } catch (e) { /* 不是合法 URL，继续判断 */ }
   if (/^[^\s]+\.[^\s]{2,}$/.test(input) && input.indexOf('://') === -1) {
-    return 'https://' + input;
+    try { return new URL('https://' + input).href; } catch (e) { return 'https://' + input; }
   }
-  return 'https://www.bing.com/search?q=' + encodeURIComponent(input);
+  return '';
+}
+
+function searchHref(keyword, engine) {
+  const e = SEARCH_ENGINES[engine] || SEARCH_ENGINES.bing;
+  return e.url(String(keyword || '').trim());
+}
+
+/* 解析输入：前缀切换引擎；带前缀时不把后半段当网址直接打开 */
+function parseSearchQuery(raw) {
+  const text = String(raw == null ? '' : raw).trim();
+  let engine = 'bing';
+  let keyword = text;
+  let prefixed = false;
+  const m = text.match(/^(g|google|bd|baidu|bing|ddg|duckduckgo)\s+([\s\S]+)$/i);
+  if (m) {
+    engine = SEARCH_PREFIXES[m[1].toLowerCase()];
+    keyword = m[2].trim();
+    prefixed = true;
+  }
+  return {
+    text: text,
+    engine: engine,
+    keyword: keyword,
+    prefixed: prefixed,
+    openUrl: prefixed ? '' : urlLikeHref(text)
+  };
+}
+
+/* 候选数据：书签（含文件夹路径）+ 工具 A/B/C（与各面板同一套解析规则），按 URL 去重（书签优先） */
+let searchIndexCache = null;   // { tree, items }：按书签树引用缓存，force 刷新后树对象变化会自动重建
+
+function toolPagesForSearch() {
+  if (!bookmarksTree) return [];
+  const out = [];
+  const add = (name, slot, fallback) => {
+    const folder = resolveToolFolder(name, slot);
+    const items = folder && folder.children ? folder.children.filter(c => c.url) : [];
+    if (items.length) {
+      items.forEach(c => out.push({ title: c.title || hostname(c.url) || c.url, url: c.url }));
+    } else if (fallback) {
+      fallback.forEach(t => out.push({ title: t.name, url: t.url }));
+    }
+  };
+  add(WORK_FOLDER, 0, WORK_TOOLS);
+  add(PRIVATE_FOLDER, 1, null);
+  add(TOOLC_FOLDER, 2, null);
+  return out;
+}
+
+function buildSearchCandidates() {
+  if (!bookmarksTree) return [];
+  if (searchIndexCache && searchIndexCache.tree === bookmarksTree) return searchIndexCache.items;
+  const items = [];
+  const seen = new Set();
+  const walk = (folder, path) => {
+    const here = path ? path + ' / ' + (folder.title || '未命名文件夹') : (folder.title || '未命名文件夹');
+    for (const c of (folder.children || [])) {
+      if (c.url) {
+        if (seen.has(c.url)) continue;
+        seen.add(c.url);
+        items.push({
+          kind: 'bookmark', title: c.title || hostname(c.url) || c.url, url: c.url,
+          host: hostname(c.url), folder: here
+        });
+      } else {
+        walk(c, here);
+      }
+    }
+  };
+  for (const root of rootChildren()) walk(root, '');
+  for (const t of toolPagesForSearch()) {
+    if (seen.has(t.url)) continue;
+    seen.add(t.url);
+    items.push({ kind: 'tool', title: t.title, url: t.url, host: hostname(t.url), folder: '工具' });
+  }
+  searchIndexCache = { tree: bookmarksTree, items: items };
+  return items;
+}
+
+/* 评分：多词 AND（每个词都要命中 标题/域名/URL）；标题完全相等 > 前缀 > 包含 > 仅域名/URL 命中 */
+function scoreCandidate(item, terms) {
+  const title = (item.title || '').toLowerCase();
+  const host = (item.host || '').toLowerCase();
+  const url = (item.url || '').toLowerCase();
+  for (const t of terms) {
+    if (title.indexOf(t) === -1 && host.indexOf(t) === -1 && url.indexOf(t) === -1) return 0;
+  }
+  const full = terms.join(' ');
+  if (title === full) return 4;
+  if (title.indexOf(full) === 0) return 3;
+  if (title.indexOf(full) !== -1) return 2;
+  return 1;
+}
+
+function rankCandidates(items, keyword) {
+  const terms = String(keyword || '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return [];
+  const scored = [];
+  for (let i = 0; i < items.length; i++) {
+    const s = scoreCandidate(items[i], terms);
+    if (s > 0) scored.push({ score: s, i: i, item: items[i] });
+  }
+  scored.sort((a, b) => (b.score - a.score) || (a.i - b.i));
+  return scored.slice(0, SEARCH_LIMIT).map(x => x.item);
+}
+
+/* 标题命中高亮：只生成文本节点和 <mark>，不拼 innerHTML */
+function appendHighlighted(parent, text, terms) {
+  const src = String(text == null ? '' : text);
+  const lower = src.toLowerCase();
+  const hit = new Array(src.length).fill(false);
+  for (const t of terms) {
+    if (!t) continue;
+    let from = 0;
+    while (from <= lower.length - t.length) {
+      const at = lower.indexOf(t, from);
+      if (at === -1) break;
+      for (let k = at; k < at + t.length; k++) hit[k] = true;
+      from = at + t.length;
+    }
+  }
+  let i = 0;
+  while (i < src.length) {
+    const on = hit[i];
+    let j = i + 1;
+    while (j < src.length && hit[j] === on) j++;
+    const seg = src.slice(i, j);
+    if (on) {
+      const mark = document.createElement('mark');
+      mark.className = 'search-hit';
+      mark.textContent = seg;
+      parent.appendChild(mark);
+    } else {
+      const plain = document.createElement('span');
+      plain.textContent = seg;
+      parent.appendChild(plain);
+    }
+    i = j;
+  }
+}
+
+const searchState = { open: false, rows: [], active: -1, parsed: null };
+
+function hideSearchPanel() {
+  const panel = el('searchPanel');
+  if (!panel || panel.classList.contains('hidden')) return;
+  panel.classList.add('hidden');
+  el('searchResults').innerHTML = '';
+  el('searchFooter').innerHTML = '';
+  const input = el('search');
+  input.setAttribute('aria-expanded', 'false');
+  if (input.removeAttribute) input.removeAttribute('aria-activedescendant');
+  searchState.open = false;
+  searchState.rows = [];
+  searchState.active = -1;
+}
+
+function updateSearchActive() {
+  const panel = el('searchPanel');
+  const rows = panel.querySelectorAll('.search-row');
+  rows.forEach((r, i) => {
+    r.classList.toggle('active', i === searchState.active);
+    r.setAttribute('aria-selected', String(i === searchState.active));
+  });
+  el('search').setAttribute('aria-activedescendant', 'search-row-' + searchState.active);
+}
+
+function makeSearchRow(row, idx, terms) {
+  const item = row.item;
+  const rowEl = document.createElement('div');
+  rowEl.className = 'search-row' + (idx === searchState.active ? ' active' : '')
+    + (row.type === 'open' ? ' search-row-action' : '')
+    + (row.type === 'search' ? ' search-row-search' : '');
+  rowEl.id = 'search-row-' + idx;
+  rowEl.setAttribute('role', 'option');
+  rowEl.setAttribute('aria-selected', String(idx === searchState.active));
+
+  const ico = document.createElement('span');
+  ico.className = 'search-ico';
+  const main = document.createElement('span');
+  main.className = 'search-main';
+  const title = document.createElement('span');
+  title.className = 'search-title';
+  const sub = document.createElement('span');
+  sub.className = 'search-sub';
+
+  if (row.type === 'open') {
+    ico.innerHTML = SVG.open;
+    title.textContent = '打开 ' + row.url;
+    sub.textContent = '直接访问';
+  } else if (row.type === 'search') {
+    ico.innerHTML = SVG.search;
+    title.textContent = '用 ' + SEARCH_ENGINES[row.engine].name + ' 搜索 “' + row.keyword + '”';
+  } else {
+    const img = document.createElement('img');
+    img.className = 'search-ico-img';
+    img.alt = '';
+    img.loading = 'lazy';
+    img.src = faviconSrc(item.url);
+    img.addEventListener('error', () => fallbackToCdn(img, item.url), { once: true });
+    ico.appendChild(img);
+    appendHighlighted(title, item.title, terms);
+    sub.textContent = item.host + (item.folder ? ' · ' + item.folder : '');
+  }
+  main.appendChild(title);
+  if (sub.textContent) main.appendChild(sub);
+  rowEl.appendChild(ico);
+  rowEl.appendChild(main);
+  if (row.type === 'item' && item.kind === 'tool') {
+    const tag = document.createElement('span');
+    tag.className = 'search-tag';
+    tag.textContent = '工具';
+    rowEl.appendChild(tag);
+  }
+  rowEl.addEventListener('mousedown', e => e.preventDefault());   // 点结果时不让输入框先失焦
+  rowEl.addEventListener('mousemove', () => {
+    if (searchState.active !== idx) { searchState.active = idx; updateSearchActive(); }
+  });
+  rowEl.addEventListener('click', () => activateSearchRow(idx));
+  return rowEl;
+}
+
+function paintSearchPanel(terms) {
+  const results = el('searchResults');
+  const footer = el('searchFooter');
+  results.innerHTML = '';
+  footer.innerHTML = '';
+  searchState.rows.forEach((row, idx) => {
+    const rowEl = makeSearchRow(row, idx, terms);
+    if (row.type === 'search') footer.appendChild(rowEl);
+    else results.appendChild(rowEl);
+  });
+  updateSearchActive();
+}
+
+function renderSearchPanel() {
+  const input = el('search');
+  const parsed = parseSearchQuery(input.value);
+  const rows = [];
+  if (parsed.text) {
+    if (parsed.openUrl) rows.push({ type: 'open', url: parsed.openUrl });
+    const key = parsed.keyword;
+    if (key) {
+      rankCandidates(buildSearchCandidates(), key).forEach(item => rows.push({ type: 'item', item: item }));
+    }
+    const kw = key || parsed.text;
+    rows.push({ type: 'search', engine: parsed.engine, keyword: kw, url: searchHref(kw, parsed.engine) });
+  }
+  searchState.parsed = parsed;
+  if (!rows.length) { hideSearchPanel(); return; }
+  // 默认高亮：打开网址行 > （显式前缀：底部搜索行） > 第一条本地结果 > 底部搜索行
+  let active = rows.findIndex(r => r.type === 'open');
+  if (active < 0) {
+    if (parsed.prefixed) {
+      active = rows.length - 1;   // 用户明确输入了 g/bd/bing/ddg 前缀：默认走对应引擎搜索
+    } else {
+      active = rows.findIndex(r => r.type === 'item');
+      if (active < 0) active = rows.length - 1;
+    }
+  }
+  searchState.rows = rows;
+  searchState.active = active;
+  searchState.open = true;
+  const terms = (parsed.keyword || '').toLowerCase().split(/\s+/).filter(Boolean);
+  paintSearchPanel(terms);
+  el('searchPanel').classList.remove('hidden');
+  input.setAttribute('aria-expanded', 'true');
+}
+
+function activateSearchRow(idx) {
+  const row = searchState.rows[idx];
+  if (!row) return;
+  const url = row.type === 'item' ? row.item.url : row.url;
+  if (!url) return;
+  window.open(url, '_blank');
+  hideSearchPanel();
 }
 
 /* ---------- Favicon 四级降级 ----------
@@ -1217,24 +1511,57 @@ function setupPageNav() {
 }
 
 /* ---------- 事件绑定 ---------- */
-/* 搜索框（单一元素，在页面锚点间飞行）：绑定回车搜索 + 清空按钮 */
+/* 搜索框：输入即时出命令面板（↑↓ 选择、Enter 打开、Esc 收起）+ 清空按钮 */
 function bindSearch(input) {
   const wrap = input.closest('.search-wrap');
   const clearBtn = wrap.querySelector('.search-clear');
   const updateClear = () => clearBtn.classList.toggle('hidden', input.value.length === 0);
   input.addEventListener('keydown', e => {
-    if (e.key !== 'Enter' || e.isComposing) return;
-    const q = input.value.trim();
-    if (!q) return;
-    window.open(resolveUrl(q), '_blank');   // 在新标签页打开，当前页保持不动
+    if (e.isComposing) return;   // 输入法合成中不处理按键
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!searchState.open || !searchState.rows.length) return;
+      e.preventDefault();
+      const n = searchState.rows.length;
+      searchState.active = e.key === 'ArrowDown'
+        ? (searchState.active + 1) % n
+        : (searchState.active - 1 + n) % n;
+      updateSearchActive();
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (searchState.open && searchState.rows.length) {
+        activateSearchRow(searchState.active);
+        return;
+      }
+      const q = input.value.trim();
+      if (!q) return;
+      const parsed = parseSearchQuery(q);
+      window.open(parsed.openUrl || searchHref(parsed.keyword || parsed.text, parsed.engine), '_blank');
+      return;
+    }
+    if (e.key === 'Escape') {
+      // 只收起面板，不把 Esc 传给全局（避免顺带退出多选/关菜单）
+      if (searchState.open) { e.preventDefault(); e.stopPropagation(); hideSearchPanel(); }
+      return;
+    }
+    if (e.key === 'Tab') hideSearchPanel();
   });
-  input.addEventListener('input', updateClear);
+  input.addEventListener('input', () => { updateClear(); renderSearchPanel(); });
+  input.addEventListener('focus', renderSearchPanel);   // 重新聚焦时按当前内容恢复面板
   clearBtn.addEventListener('click', () => {
     input.value = '';
     updateClear();
+    hideSearchPanel();
     input.focus();
   });
   updateClear();
+  // 点击搜索区域以外的地方收起面板（点结果行/清空按钮不算）
+  document.addEventListener('mousedown', e => {
+    const t = e.target;
+    if (t && typeof t.closest === 'function' && t.closest('.search-wrap')) return;
+    hideSearchPanel();
+  });
 }
 
 function bindEvents() {
