@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-23';
+const BUILD = '20261230-24';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINES, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -1371,7 +1371,7 @@ function setupPageNav() {
     return null;
   }
 
-  // 纯翻页模式：滚轮只做整页翻转（页面永远停在两页之一）
+  // 纯翻页模式：滚轮只做整页翻转（页面永远停在三页之一）
   let lock = false;
   // 窄屏 ↔ 宽屏切换：切回宽屏时把停在页中间的滚动吸回最近页顶（窄屏下不做吸附）
   const onNarrowChange = () => {
@@ -1808,7 +1808,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) updateClock();
 });
 bindEvents();
-// 首页（第一页）是默认落地页：不再自动聚焦工作页的搜索框，避免一打开就被滚到第二页
+el('search').focus();          // 首页（第一页）默认聚焦搜索框，打开即可直接输入
 updateViewBtn();              // 启动时按记忆的模式更新切换按钮文字
 setupPageNav();
 // 先读取设置（chrome.storage.sync），再按设置渲染各面板，避免先按默认值闪一下

@@ -285,18 +285,12 @@ try {
   check('页面模块正常启动且构建标记正确', /OMOnewtab \d{8}-\d+/.test(boot.build || ''), boot.build);
   check('收藏夹按分组渲染，移动设备书签被排除', boot.rows >= 3 && boot.sections >= 2 && !boot.rowTitles.includes('M'), JSON.stringify({ rows: boot.rows, sections: boot.sections }));
   check('三页结构：首页 → 工作页 → 私人页，底部圆点同名并默认高亮首页', boot.pages.join(',') === 'pageHome,pageWork,pagePrivate' && boot.nav.join(',') === '首页,工作页,私人页' && boot.activeDot === '首页', JSON.stringify({ pages: boot.pages, nav: boot.nav, activeDot: boot.activeDot }));
-  check('启动停留在首页且不自动聚焦下方搜索框', boot.scrollY === 0 && boot.focused !== 'search', JSON.stringify({ scrollY: boot.scrollY, focused: boot.focused }));
+  check('启动停留在首页且自动聚焦搜索框', boot.scrollY === 0 && boot.focused === 'search', JSON.stringify({ scrollY: boot.scrollY, focused: boot.focused }));
   check('roving tabindex：整张收藏列表只有一个 Tab 停靠点', boot.activeStop === 1, String(boot.activeStop));
 
-  /* ---- 从首页翻到工作页（圆点整页翻转） ---- */
-  await ev(`document.querySelector('#pageNav button[data-target="pageWork"]').click()`);
-  await sleep(900);
-  const onWork = JSON.parse(await ev(`JSON.stringify({ y: window.scrollY, workTop: document.getElementById('pageWork').offsetTop, activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0] })`));
-  check('点圆点从首页翻到工作页并高亮当前页', Math.abs(onWork.y - onWork.workTop) <= 2 && onWork.activeDot === '工作页', JSON.stringify(onWork));
-
-  /* ---- 工作页右上角设置入口 + 页内设置弹窗 ---- */
-  const settingsBtn = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const w = document.getElementById('pageWork').getBoundingClientRect(); return JSON.stringify({ exists: !!b, visible: b.offsetParent !== null, title: b.getAttribute('title'), aria: b.getAttribute('aria-label'), inWork: document.getElementById('pageWork').contains(b), rightGap: Math.round(w.right - r.right), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }); })()`));
-  check('工作页右上角有设置按钮（36px 热区、贴视口右上角）', settingsBtn.exists && settingsBtn.visible && settingsBtn.title === '设置' && settingsBtn.aria === '打开设置' && settingsBtn.inWork && settingsBtn.rightGap >= 0 && settingsBtn.rightGap <= 40 && settingsBtn.top <= 40 && settingsBtn.w === 36 && settingsBtn.h === 36, JSON.stringify(settingsBtn));
+  /* ---- 首页右上角设置入口 + 页内设置弹窗 ---- */
+  const settingsBtn = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const w = document.getElementById('pageHome').getBoundingClientRect(); return JSON.stringify({ exists: !!b, visible: b.offsetParent !== null, title: b.getAttribute('title'), aria: b.getAttribute('aria-label'), inHome: document.getElementById('pageHome').contains(b), rightGap: Math.round(w.right - r.right), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }); })()`));
+  check('首页右上角有设置按钮（36px 热区、贴视口右上角）', settingsBtn.exists && settingsBtn.visible && settingsBtn.title === '设置' && settingsBtn.aria === '打开设置' && settingsBtn.inHome && settingsBtn.rightGap >= 0 && settingsBtn.rightGap <= 40 && settingsBtn.top <= 40 && settingsBtn.w === 36 && settingsBtn.h === 36, JSON.stringify(settingsBtn));
   await ev(`document.getElementById('workSettings').focus(); document.getElementById('workSettings').click()`);
   await sleep(200);
   const modalOpen = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), role: document.querySelector('#settingsMask .modal').getAttribute('role'), ariaModal: document.querySelector('#settingsMask .modal').getAttribute('aria-modal'), labeled: document.querySelector('#settingsMask .modal').getAttribute('aria-labelledby'), active: document.activeElement && document.activeElement.id, optionsOpened: window.__optionsOpened, engine: document.getElementById('setSearchEngine').value, days: document.getElementById('setRecentDays').value, cdn: document.getElementById('setFaviconCdn').checked, workFolder: document.getElementById('setWorkFolder').value, rect: (() => { const r = document.querySelector('#settingsMask .modal').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), visible: r.height > 0 && r.width > 0 }; })() })`));
@@ -397,6 +391,12 @@ try {
   await sleep(200);
   await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
   await sleep(250);
+
+  /* ---- 第二页「工作页」是占位页：圆点可翻到并高亮 ---- */
+  await ev(`document.querySelector('#pageNav button[data-target="pageWork"]').click()`);
+  await sleep(900);
+  const onWork = JSON.parse(await ev(`JSON.stringify({ y: window.scrollY, workTop: document.getElementById('pageWork').offsetTop, activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0], title: (document.querySelector('#pageWork .page-placeholder-title') || {}).textContent, hint: (document.querySelector('#pageWork .page-placeholder-hint') || {}).textContent })`));
+  check('第二页工作页是占位页且圆点可翻到并高亮', Math.abs(onWork.y - onWork.workTop) <= 2 && onWork.activeDot === '工作页' && onWork.title === '工作页' && onWork.hint === '内容待添加', JSON.stringify(onWork));
 
   /* ---- roving 键盘导航 ---- */
   const nav = await ev(`(() => {
@@ -533,7 +533,7 @@ try {
   /* ---- scroll-snap：宽屏启用、动画期间关闭、窄屏不启用 ---- */
   await ev(`window.scrollTo(0, 0)`);
   await sleep(300);
-  let snap = JSON.parse(await ev(`JSON.stringify({ type: getComputedStyle(document.documentElement).scrollSnapType, align: getComputedStyle(document.getElementById('pageWork')).scrollSnapAlign })`));
+  let snap = JSON.parse(await ev(`JSON.stringify({ type: getComputedStyle(document.documentElement).scrollSnapType, align: getComputedStyle(document.getElementById('pageHome')).scrollSnapAlign })`));
   check('宽屏启用 CSS scroll-snap（y + .page start）', (snap.type === 'y' || snap.type === 'y proximity') && snap.align === 'start', JSON.stringify(snap));
   await ev(`document.querySelector('#pageNav button[data-target="pagePrivate"]').click()`);
   await sleep(180);
@@ -544,7 +544,7 @@ try {
   check('动画结束恢复 snap 并准确落到私人页', !after.jumping && (after.type === 'y' || after.type === 'y proximity') && Math.abs(after.y - after.target) <= 2, JSON.stringify(after));
   await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 800, deviceScaleFactor: 1, mobile: false });
   await sleep(300);
-  snap = JSON.parse(await ev(`JSON.stringify({ type: getComputedStyle(document.documentElement).scrollSnapType, align: getComputedStyle(document.getElementById('pageWork')).scrollSnapAlign })`));
+  snap = JSON.parse(await ev(`JSON.stringify({ type: getComputedStyle(document.documentElement).scrollSnapType, align: getComputedStyle(document.getElementById('pageHome')).scrollSnapAlign })`));
   check('窄屏不启用 CSS scroll-snap', snap.type === 'none', JSON.stringify(snap));
 
   /* ---- 选项页：默认值 / 校验 / 保存 / 恢复默认 ---- */

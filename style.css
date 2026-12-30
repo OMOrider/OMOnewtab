@@ -787,8 +787,8 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   padding: clamp(32px, 8vh, 64px) clamp(16px, 5vw, 24px) 88px;
 }
 
-/* 首页：当前为占位页（元素待规划），先只放一个居中的页名提示 */
-.page-home .page-inner {
+/* 工作页：当前为占位页（元素待规划），先只放一个居中的页名提示 */
+.page-work .page-inner {
   max-width: none;
   min-height: 100vh;
   padding: 32px;
@@ -796,33 +796,33 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   align-items: center;
   justify-content: center;
 }
-.home-placeholder { text-align: center; }
-.home-title {
+.page-placeholder { text-align: center; }
+.page-placeholder-title {
   font-size: 22px;
   font-weight: 600;
   letter-spacing: .04em;
   color: var(--text);
 }
-.home-hint {
+.page-placeholder-hint {
   margin-top: 8px;
   font-size: 13px;
   color: var(--text-sub);
 }
 
-/* 工作页：三栏对称布局，中间内容居中 */
-.page-work {
+/* 首页：三栏对称布局，中间内容居中 */
+.page-home {
   position: relative;
-  /* 工作页上下留白：顶部比原先收紧（元素整体上移），底部保持原样；
+  /* 首页上下留白：顶部比原先收紧（元素整体上移），底部保持原样；
      两者用变量共用，保证 .col-main 的限高与 .page-inner 的内边距始终一致 */
   --work-top-pad: clamp(24px, 7vh, 104px);
   --work-bottom-pad: clamp(56px, 8vh, 88px);
 }
-.page-work .page-inner {
+.page-home .page-inner {
   max-width: none;
   /* 顶部留白按视口高度自适应，但比原先收紧：整体元素上移一点；内容不再因高度变化而整体移动 */
   padding: var(--work-top-pad) clamp(16px, 5vw, 64px) var(--work-bottom-pad);
 }
-/* 工作页右上角：设置入口（直达扩展选项页，无需去浏览器扩展管理页） */
+/* 首页右上角：设置入口（打开页内设置弹窗，不再跳选项页） */
 .work-settings {
   position: absolute;
   top: clamp(12px, 2vh, 20px);
@@ -843,26 +843,26 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 .work-settings svg { width: 19px; height: 19px; display: block; }
 .work-settings:hover { background: var(--hover); color: var(--primary); }
 .work-settings:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; color: var(--primary); }
-.page-work .cols { grid-template-columns: var(--side-w) minmax(0, 1fr) var(--side-w); }
-.page-work .col-main {
+.page-home .cols { grid-template-columns: var(--side-w) minmax(0, 1fr) var(--side-w); }
+.page-home .col-main {
   max-width: 760px;
   margin: 0 auto;              /* 时钟/搜索/工具在中间轨道内居中 */
   width: 100%;
-  /* 整列限高 = 视口高 − 上下内边距（与 .page-work .page-inner 的 padding 保持一致），
+  /* 整列限高 = 视口高 − 上下内边距（与 .page-home .page-inner 的 padding 保持一致），
      多出来的高度给工具列表自己滚动，避免小窗口里靠后的工具点不到 */
   display: flex;
   flex-direction: column;
   max-height: calc(100vh - var(--work-top-pad) - var(--work-bottom-pad));
 }
-.page-work .tool-block {
+.page-home .tool-block {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
-.page-work .tool-head { flex: 0 0 auto; }
+.page-home .tool-head { flex: 0 0 auto; }
 /* 工作工具列表：随列高收缩，超出时滚动（细滚动条，和收藏列表的隐藏式滚动区分开） */
-.page-work #workTools {
+.page-home #workTools {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -871,13 +871,13 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   scrollbar-width: thin;
   scrollbar-color: rgba(24, 95, 165, 0.3) transparent;
 }
-.page-work #workTools::-webkit-scrollbar { width: 6px; }
-.page-work #workTools::-webkit-scrollbar-track { background: transparent; }
-.page-work #workTools::-webkit-scrollbar-thumb {
+.page-home #workTools::-webkit-scrollbar { width: 6px; }
+.page-home #workTools::-webkit-scrollbar-track { background: transparent; }
+.page-home #workTools::-webkit-scrollbar-thumb {
   background: rgba(24, 95, 165, 0.28);
   border-radius: 3px;
 }
-.page-work #workTools::-webkit-scrollbar-thumb:hover { background: rgba(24, 95, 165, 0.45); }
+.page-home #workTools::-webkit-scrollbar-thumb:hover { background: rgba(24, 95, 165, 0.45); }
 
 /* 私人页：通栏布局，工具B 贴屏幕左侧，收藏夹在剩余空间居中 */
 .page-private .page-inner {
@@ -931,7 +931,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 
 
 
-.page-work { align-items: flex-start; }   /* 顶部对齐：内容固定，不随 flex 居中移动 */
+.page-home { align-items: flex-start; }   /* 顶部对齐：内容固定，不随 flex 居中移动 */
 .page-private { align-items: flex-start; }
 
 /* 三区布局：左右预留（右侧为面板弹出区），中间内容居中且占比最大 */
@@ -1049,7 +1049,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 /* ===== 响应式：窄屏 ===== */
 /* 1200px 以下：工作页两侧空列折叠、让内容占满；私人页的「最近添加」移到列表下方 */
 @media (max-width: 1200px) {
-  .page-work .cols { grid-template-columns: minmax(0, 1fr); }
+  .page-home .cols { grid-template-columns: minmax(0, 1fr); }
   .page-private .cols {
     grid-template-columns: var(--side-w) minmax(0, 1fr);
     grid-template-areas: "left main" "right right";
@@ -1099,7 +1099,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
     border-radius: 4px;
   }
   html::-webkit-scrollbar-thumb:hover { background: rgba(24, 95, 165, 0.45); }
-  .page-work .col-main,
+  .page-home .col-main,
   .page-private .col-main { max-width: none; }
 }
 
@@ -1234,7 +1234,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   .tool-tile { width: 34px; height: 34px; border-radius: 10px; font-size: 16px; }
   .tool-tile.tile-img img { width: 20px; height: 20px; }
   .tool-head { margin: 6px 4px 8px; }
-  .page-work { --work-bottom-pad: 64px; }
+  .page-home { --work-bottom-pad: 64px; }
   .page-dots { bottom: 8px; }
 }
 

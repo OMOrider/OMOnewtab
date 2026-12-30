@@ -208,17 +208,26 @@ check('移动设备书签被排除', !all.includes('M'), JSON.stringify(all));
 check('可见书签数 = 2', all.length === 2, String(all.length));
 check('rootChildren 排除 id 3', t.rootChildren().every(c => c.id !== '3'));
 check('三页结构：PAGES = 首页 / 工作页 / 私人页', JSON.stringify(t.PAGES) === JSON.stringify(['pageHome', 'pageWork', 'pagePrivate']));
-check('不再自动聚焦搜索框（首页落地不被滚到第二页）', document.activeElement !== document.getElementById('search'));
-check('搜索框不再带 autofocus 属性', !/<input id="search"[^>]*autofocus/.test(html));
+check('启动时自动聚焦搜索框（此刻首页承载时钟/搜索栏）', document.activeElement === document.getElementById('search'));
+check('搜索框带 autofocus 属性', /<input id="search"[^>]*autofocus/.test(html));
 check('首页 / 工作页 / 私人页三节依次排列',
   /<section id="pageHome"[^>]*class="page page-home"[^>]*aria-label="首页"[\s\S]*?<section id="pageWork"[^>]*class="page page-work"[^>]*aria-label="工作页"[\s\S]*?<section id="pagePrivate"[^>]*class="page page-private"[^>]*aria-label="私人页"/.test(html));
-check('首页占位样式居中且不溢出', /\.page-home \.page-inner\s*\{[^}]*min-height:\s*100vh[^}]*justify-content:\s*center/.test(css));
+{
+  const homeStart = html.indexOf('id="pageHome"');
+  const workStart = html.indexOf('id="pageWork"');
+  check('首页就是原工作页：时钟 / 搜索栏 / 工作工具 / 设置齿轮都在第一页',
+    homeStart >= 0 && workStart > homeStart
+    && ['id="clock"', 'id="search"', 'id="workTools"', 'id="workSettings"'].every(id => { const i = html.indexOf(id); return i > homeStart && i < workStart; }));
+}
+check('工作页（第二页）是占位样式居中且不溢出',
+  /\.page-work \.page-inner\s*\{[^}]*min-height:\s*100vh[^}]*justify-content:\s*center/.test(css)
+  && /<section id="pageWork"[\s\S]*?工作页[\s\S]*?内容待添加[\s\S]*?<\/section>/.test(html));
 
 // —— 工作页右上角设置入口：打开页内设置弹窗（静态结构断言，交互在后文设置区测试） ——
 {
   check('设置按钮结构：title + aria-label', /<button id="workSettings"[^>]*title="设置"[^>]*aria-label="打开设置"/.test(html));
   check('设置按钮固定在工作页右上角（absolute + top/right）',
-    /\.page-work\s*\{[^}]*position:\s*relative/.test(css)
+    /\.page-home\s*\{[^}]*position:\s*relative/.test(css)
     && /\.work-settings\s*\{[^}]*position:\s*absolute[\s\S]{0,220}?top:\s*clamp\([\s\S]{0,220}?right:\s*clamp\(/.test(css));
   check('设置按钮 36px 热区 + 可见焦点样式',
     /\.work-settings\s*\{[^}]*width:\s*36px[^}]*height:\s*36px/.test(css)
@@ -229,7 +238,7 @@ check('首页占位样式居中且不溢出', /\.page-home \.page-inner\s*\{[^}]
     && /role="dialog" aria-modal="true" aria-labelledby="settingsTitle"/.test(html)
     && ['setSearchEngine', 'setRecentDays', 'setFaviconCdn', 'setToolSource', 'setWorkFolder', 'setPrivateFolder', 'setToolcFolder', 'setReset', 'setCancel', 'setSave'].every(id => html.includes('id="' + id + '"')));
   check('设置弹窗三个工具文件夹改为下拉选择',
-    /<select id="setWorkFolder" aria-label="工作页工具文件夹"><\/select>/.test(html)
+    /<select id="setWorkFolder" aria-label="首页工具文件夹"><\/select>/.test(html)
     && /<select id="setPrivateFolder"[^>]*><\/select>/.test(html)
     && /<select id="setToolcFolder"[^>]*><\/select>/.test(html));
   check('齿轮改为页内弹窗，不再跳转扩展选项页', !/openOptionsPage/.test(read('../newtab.js')) && !/options\.html/.test(read('../newtab.js')));
@@ -358,20 +367,20 @@ check('newtab.js 没有 scrollSnapType', !code.includes('scrollSnapType'));
 // —— 响应式：断点必须真的能覆盖到（历史上 @media 里的 .cols 被 .page-work .cols 的优先级压掉过）——
 const hasMq = (q) => css.includes('@media (' + q + ')');
 check('时钟字号随视口缩放', /\.clock\s*\{[^}]*font-size:\s*var\(--clock\)/.test(css));
-check('三栏宽度用 --side-w', /\.page-work \.cols\s*\{[^}]*var\(--side-w\)/.test(css));
+check('三栏宽度用 --side-w', /\.page-home \.cols\s*\{[^}]*var\(--side-w\)/.test(css));
 check('有窄屏断点 1200px', hasMq('max-width: 1200px'));
 check('有窄屏断点 880px', hasMq('max-width: 880px'));
 check('有矮屏断点 820px', hasMq('max-height: 820px'));
 check('窄屏断点里工作页收成一栏',
-  /@media \(max-width: 1200px\)[\s\S]*?\.page-work \.cols\s*\{[^}]*minmax\(0, 1fr\)/.test(css));
+  /@media \(max-width: 1200px\)[\s\S]*?\.page-home \.cols\s*\{[^}]*minmax\(0, 1fr\)/.test(css));
 
 // —— 工作页工具列表：列高受限、列表自己滚动（小窗口里靠后的工具要能滚到）——
 check('工作页列高按视口计算',
-  /\.page-work \.col-main\s*\{[^}]*max-height:\s*calc\(100vh/.test(css));
+  /\.page-home \.col-main\s*\{[^}]*max-height:\s*calc\(100vh/.test(css));
 check('#workTools 是滚动容器',
-  /\.page-work #workTools\s*\{[^}]*overflow-y:\s*auto/.test(css));
+  /\.page-home #workTools\s*\{[^}]*overflow-y:\s*auto/.test(css));
 check('#workTools 在 flex 列里可收缩',
-  /\.page-work #workTools\s*\{[^}]*flex:\s*1 1 auto[\s\S]{0,120}?min-height:\s*0/.test(css));
+  /\.page-home #workTools\s*\{[^}]*flex:\s*1 1 auto[\s\S]{0,120}?min-height:\s*0/.test(css));
 check('#workTools 有可见滚动条样式', /#workTools::-webkit-scrollbar\s*\{\s*width:\s*6px/.test(css));
 check('工具列表滚到头不翻页', /scrollable\.closest\('#workTools'\)/.test(code));
 

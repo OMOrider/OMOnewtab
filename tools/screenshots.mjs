@@ -1,4 +1,4 @@
-// 重新生成 README 界面截图（docs/01-work.png ~ 04-new-folder.png）。
+// 重新生成 README 界面截图（docs/01-home.png ~ 04-new-folder.png）。
 // 用法：node tools/screenshots.mjs   （需要 Node 18+ 与本机 Edge/Chrome；可用 BROWSER_PATH 指定浏览器）
 // 用演示数据（demo fixture，不含任何真实用户书签）在无头浏览器里渲染真实扩展页面并截图。
 import fs from 'node:fs';
@@ -207,10 +207,8 @@ try {
   await sleep(1500);
   for (let i = 0; i < 40; i++) { if (await ev(`!!document.querySelector('#bookmarkList .bm-row')`)) break; await sleep(150); }
   await sleep(3500);   // 等待真实 favicon 从 CDN 加载/降级完成
-  // 首页是默认落地页：先点圆点翻到工作页再截图
-  await ev(`document.querySelector('#pageNav button[data-target="pageWork"]').click()`);
-  await sleep(1000);
-  await shot('01-work.png', 1440, 900);
+  // 首页承载时钟 / 搜索栏 / 工作工具，打开即在第一页
+  await shot('01-home.png', 1440, 900);
 
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await ev(`document.querySelector('#pageNav button[data-target="pagePrivate"]').click()`);
