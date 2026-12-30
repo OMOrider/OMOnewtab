@@ -1074,3 +1074,14 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   .tool-head { margin: 2px 4px 6px; }
   .date { font-size: 14px; }
 }
+
+/* ===== 无障碍：尊重系统「减少动态效果」偏好 ===== */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .page-dots button:hover { transform: none; }
+}

@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-6';
+const BUILD = '20261230-7';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -1336,6 +1336,10 @@ const PAGES = ['pageWork', 'pagePrivate'];
 const narrowMq = matchMedia('(max-width: 880px)');
 function isNarrowMode() { return narrowMq.matches; }
 
+/* 无障碍偏好：用户在系统里开启「减少动态效果」时，翻页不做缓动、直接跳转 */
+const reducedMq = matchMedia('(prefers-reduced-motion: reduce)');
+function prefersReducedMotion() { return reducedMq.matches; }
+
 /* 当前所在页（离哪个页顶最近） */
 function currentPage() {
   let best = PAGES[0];
@@ -1482,8 +1486,12 @@ function setupPageNav() {
   // 翻页：手动缓动滚动 650ms
   const JUMP_MS = 650;
   function jump(target) {
-    if (isNarrowMode()) {   // 窄屏：圆点只做锚点平滑滚动，不锁滚动、不翻页
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (isNarrowMode()) {   // 窄屏：圆点只做锚点滚动，不锁滚动、不翻页
+      target.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+      return;
+    }
+    if (prefersReducedMotion()) {   // 用户要求减少动态效果：翻页直接跳，不做 650ms 缓动
+      window.scrollTo(0, target.offsetTop);
       return;
     }
     lock = true;

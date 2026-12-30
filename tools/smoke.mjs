@@ -131,6 +131,11 @@ const mqObj = {
   get matches() { return mqMatches; },
   addEventListener: noop, addListener: noop
 };
+let reducedMatches = false;   // 可切换的 prefers-reduced-motion
+const reducedMqObj = {
+  get matches() { return reducedMatches; },
+  addEventListener: noop, addListener: noop
+};
 const chrome = {
   runtime: { getURL: p => 'chrome-extension://fake' + p },
   bookmarks: {
@@ -164,7 +169,8 @@ const sandbox = {
   IntersectionObserver: class { constructor(cb) { this.cb = cb; } observe() {} unobserve() {} disconnect() {} },
   ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
   requestAnimationFrame: f => { f(); return 0; },
-  matchMedia: () => mqObj,
+  matchMedia: (q) => (String(q).includes('prefers-reduced-motion') ? reducedMqObj : mqObj),
+  getComputedStyle: () => ({ overflowY: 'visible' }),
   URL, Date, Math, JSON, Number, String, Object, Array, Set, Map, Promise, encodeURIComponent, decodeURIComponent,
 };
 
@@ -375,6 +381,26 @@ scrollListeners.forEach(l => l.fn({}));
 check('窄屏滚动不吸附页顶', scrollToCalls === beforeScroll, String(scrollToCalls - beforeScroll));
 mqMatches = false;
 check('宽屏模式判定为 false', t.isNarrowMode() === false);
+
+// —— prefers-reduced-motion：减少动态效果时翻页直接跳转 ——
+check('CSS 支持 prefers-reduced-motion 媒体查询', /@media \(prefers-reduced-motion: reduce\)/.test(css));
+check('CSS 在减少动态效果下压缩动画与过渡',
+  /@media \(prefers-reduced-motion: reduce\)[\s\S]*?animation-duration:\s*0\.01ms/.test(css)
+  && /@media \(prefers-reduced-motion: reduce\)[\s\S]*?transition-duration:\s*0\.01ms/.test(css));
+check('JS 检测 prefers-reduced-motion', /matchMedia\('\(prefers-reduced-motion: reduce\)'\)/.test(code));
+reducedMatches = true;
+const beforeReduced = scrollToCalls;
+let preventedWide = 0;
+for (const w of wheelListeners) {
+  w.fn({
+    target: fakeWheelTarget, deltaY: 300, clientX: 600, clientY: 300,
+    preventDefault() { preventedWide++; }, stopImmediatePropagation() {}
+  });
+}
+check('减少动态效果时宽屏翻页直接跳转（不走 650ms 缓动）',
+  preventedWide >= 1 && scrollToCalls === beforeReduced + 1 && !sandbox.window.__isJumping,
+  JSON.stringify({ preventedWide, deltaScrollTo: scrollToCalls - beforeReduced, jumping: !!sandbox.window.__isJumping }));
+reducedMatches = false;
 
 // —— Esc 逐层关闭：右键菜单 → 弹窗 → 多选，关弹窗不连带退出多选 ——
 const pressEsc = () => documentListeners.keydown.forEach(l => l.fn({ key: 'Escape' }));
