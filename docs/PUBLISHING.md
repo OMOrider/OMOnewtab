@@ -31,7 +31,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Version 1.0.2
 
 要点：
 
-- zip 根目录直接就是 `manifest.json`，只含运行时文件（`manifest.json`、`newtab.html`、`newtab.js`、`style.css`、`icons/`、`fonts/`），README、docs、tools 不进包
+- zip 根目录直接就是 `manifest.json`，只含运行时文件（`manifest.json`、`newtab.html`、`newtab.js`、`style.css`、`options.html`、`options.js`、`options.css`、`src/`、`icons/`、`fonts/`），README、docs、tools、node_modules 不进包
 
 ## 改完代码怎么生效
 
@@ -125,7 +125,7 @@ OMOnewtab 把新标签页分成两页，用滚轮整页切换。
 | 权限 | 用途说明 |
 |---|---|
 | `bookmarks` | 读取并整理用户的书签：展示文件夹结构、新建文件夹、重命名、移动、删除。数据仅在本机处理，不上传。 |
-| `favicon` | 在书签列表里显示站点图标。优先用浏览器内置缓存，缓存未命中时依次向 cravatar.cn、icon.horse 请求图标，仅发送域名。 |
+| `favicon` | 在书签列表里显示站点图标。默认只用浏览器内置缓存，缓存未命中时显示首字母占位，不发起任何第三方请求；仅当用户在选项页主动开启「在线图标补全」后，才会依次向 cravatar.cn、icon.horse 请求图标（仅发送域名）。 |
 
 ### 5. 审核可能关注的点
 

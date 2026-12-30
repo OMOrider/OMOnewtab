@@ -38,7 +38,7 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
 # 2. 只复制运行时需要的文件（README/docs/tools/.git* 不进包）
-$items = @('manifest.json', 'newtab.html', 'newtab.js', 'style.css', 'icons', 'fonts')
+$items = @('manifest.json', 'newtab.html', 'newtab.js', 'style.css', 'options.html', 'options.js', 'options.css', 'src', 'icons', 'fonts')
 foreach ($item in $items) {
     $src = Join-Path $root $item
     if (-not (Test-Path $src)) { throw "缺少文件：$item" }
