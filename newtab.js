@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-7';
+const BUILD = '20261230-8';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -72,23 +72,51 @@ const WORK_TOOLS = [
   { name: '翻译',     url: 'https://fanyi.baidu.com',      color: '#854F0B' }
 ];
 
-/* 工作页自动同步的收藏夹名称：
- * 在浏览器收藏夹中建一个同名文件夹并放入常用工具，
- * 工作页就会自动显示其中内容；找不到该文件夹时回退到上面的固定列表 */
-const WORK_FOLDER = '工具A';
+/* ---------- 可配置项（由选项页写入 chrome.storage.sync，这里保留默认值） ----------
+ * searchEngine   默认搜索引擎：bing / google / baidu / duckduckgo（搜索框前缀仍可临时切换）
+ * recentDays     右侧「最近添加」时间窗（天）
+ * workFolder     工作页自动同步的收藏夹名称（在浏览器收藏夹里建同名文件夹放常用工具；
+ *                找不到时回退到上面的 WORK_TOOLS 固定列表）
+ * privateFolder  私人页左侧栏第一块同步的收藏夹名称（找不到时显示提示）
+ * toolcFolder    私人页左侧栏第二块（工具B 下方）同步的收藏夹名称
+ * toolSource     工具来源策略：
+ *                'auto'     —— 先按名字找，找不到再取书签栏里第 1/2/3 个「有书签」的文件夹
+ *                'name'     —— 只按名字找（找不到就回退：工作页用内置列表，私人页显示提示）
+ *                'position' —— 只按位置取前三个文件夹，忽略名字
+ *                位置兜底只看「书签栏」（书签栏 id '1'）的直接子文件夹，并按显示顺序。 */
+const SETTINGS_DEFAULTS = {
+  searchEngine: 'bing',
+  recentDays: 14,
+  workFolder: '工具A',
+  privateFolder: '工具B',
+  toolcFolder: '工具C',
+  toolSource: 'auto'
+};
+const settings = Object.assign({}, SETTINGS_DEFAULTS);
 
-/* 私人页左侧栏自动同步的收藏夹名称（同上逻辑，找不到时显示提示） */
-const PRIVATE_FOLDER = '工具B';
+/* 清洗设置：非法值回退默认、天数钳制到 1–365、文件夹名去空白且不能为空 */
+function normalizeSettings(raw) {
+  const s = Object.assign({}, SETTINGS_DEFAULTS, raw || {});
+  const out = {};
+  out.searchEngine = SEARCH_ENGINES[s.searchEngine] ? s.searchEngine : SETTINGS_DEFAULTS.searchEngine;
+  let days = parseInt(s.recentDays, 10);
+  if (!isFinite(days) || days < 1) days = SETTINGS_DEFAULTS.recentDays;
+  out.recentDays = Math.min(365, days);
+  out.workFolder = String(s.workFolder || '').trim() || SETTINGS_DEFAULTS.workFolder;
+  out.privateFolder = String(s.privateFolder || '').trim() || SETTINGS_DEFAULTS.privateFolder;
+  out.toolcFolder = String(s.toolcFolder || '').trim() || SETTINGS_DEFAULTS.toolcFolder;
+  out.toolSource = ['auto', 'name', 'position'].indexOf(s.toolSource) >= 0 ? s.toolSource : SETTINGS_DEFAULTS.toolSource;
+  return out;
+}
 
-/* 私人页左侧栏第二块（工具B 下方）同步的收藏夹名称 */
-const TOOLC_FOLDER = '工具C';
-
-/* 工具来源策略：
- * 'auto'     —— 先按上面的名字找，找不到再取书签栏里第 1/2/3 个「有书签」的文件夹
- * 'name'     —— 只按名字找（找不到就回退：工作页用内置列表，私人页显示提示）
- * 'position' —— 只按位置取前三个文件夹，忽略名字
- * 位置兜底只看「书签栏」（书签栏 id '1'）的直接子文件夹，并按它们在收藏夹里的显示顺序。 */
-const TOOL_SOURCE = 'auto';
+async function loadSettings() {
+  try {
+    if (!chrome.storage || !chrome.storage.sync) return settings;
+    const got = await chrome.storage.sync.get(SETTINGS_DEFAULTS);
+    Object.assign(settings, normalizeSettings(got));   // 原地更新，保持对象引用不变
+  } catch (e) { /* 读取失败：保持默认/当前值 */ }
+  return settings;
+}
 
 /* ---------- SVG 图标（静态标记，无内联脚本） ---------- */
 const SVG = {
@@ -153,7 +181,7 @@ function searchHref(keyword, engine) {
 /* 解析输入：前缀切换引擎；带前缀时不把后半段当网址直接打开 */
 function parseSearchQuery(raw) {
   const text = String(raw == null ? '' : raw).trim();
-  let engine = 'bing';
+  let engine = settings.searchEngine;
   let keyword = text;
   let prefixed = false;
   const m = text.match(/^(g|google|bd|baidu|bing|ddg|duckduckgo)\s+([\s\S]+)$/i);
@@ -186,9 +214,9 @@ function toolPagesForSearch() {
       fallback.forEach(t => out.push({ title: t.name, url: t.url }));
     }
   };
-  add(WORK_FOLDER, 0, WORK_TOOLS);
-  add(PRIVATE_FOLDER, 1, null);
-  add(TOOLC_FOLDER, 2, null);
+  add(settings.workFolder, 0, WORK_TOOLS);
+  add(settings.privateFolder, 1, null);
+  add(settings.toolcFolder, 2, null);
   return out;
 }
 
@@ -1223,18 +1251,18 @@ function barToolFolders(root) {
 /* 取第 slot 个工具文件夹：名字优先、位置兜底 */
 function resolveToolFolder(name, slot, root) {
   const tree = root || bookmarksTree;
-  if (TOOL_SOURCE !== 'position') {
+  if (settings.toolSource !== 'position') {
     const byName = findFolder(tree, name);
     if (byName) return byName;
   }
-  if (TOOL_SOURCE !== 'name') return barToolFolders(tree)[slot] || null;
+  if (settings.toolSource !== 'name') return barToolFolders(tree)[slot] || null;
   return null;
 }
 
 /* 面板空态提示：区分「没找到文件夹」和「文件夹里没有书签」 */
 function toolFolderHint(name, slot, folder) {
   if (folder) return '「' + (folder.title || name) + '」里还没有书签';
-  return TOOL_SOURCE === 'name'
+  return settings.toolSource === 'name'
     ? '未找到「' + name + '」文件夹'
     : '书签栏里还没有第 ' + (slot + 1) + ' 个带书签的文件夹';
 }
@@ -1245,7 +1273,7 @@ function renderWorkFolder() {
     loadTree().then(renderWorkFolder);
     return;
   }
-  const folder = resolveToolFolder(WORK_FOLDER, 0);
+  const folder = resolveToolFolder(settings.workFolder, 0);
   const items = folder && folder.children ? folder.children.filter(c => c.url) : [];
   if (!items.length) { renderWorkTools(); return; }   // 文件夹不存在/为空 → 回退固定列表
   grid.innerHTML = '';
@@ -1259,14 +1287,14 @@ function renderPrivateFolder() {
     loadTree().then(renderPrivateFolder);
     return;
   }
-  const folder = resolveToolFolder(PRIVATE_FOLDER, 1);
+  const folder = resolveToolFolder(settings.privateFolder, 1);
   const items = folder && folder.children ? folder.children.filter(c => c.url) : [];
-  el('privateToolsTitle').textContent = folder ? (folder.title || PRIVATE_FOLDER) : PRIVATE_FOLDER;
+  el('privateToolsTitle').textContent = folder ? (folder.title || settings.privateFolder) : settings.privateFolder;
   box.innerHTML = '';
   if (!items.length) {
     const hint = document.createElement('div');
     hint.className = 'empty-hint side';
-    hint.textContent = toolFolderHint(PRIVATE_FOLDER, 1, folder);
+    hint.textContent = toolFolderHint(settings.privateFolder, 1, folder);
     box.appendChild(hint);
     return;
   }
@@ -1280,34 +1308,32 @@ function renderPrivateFolderC() {
     loadTree().then(renderPrivateFolderC);
     return;
   }
-  const folder = resolveToolFolder(TOOLC_FOLDER, 2);
+  const folder = resolveToolFolder(settings.toolcFolder, 2);
   const items = folder && folder.children ? folder.children.filter(c => c.url) : [];
-  el('privateToolsCTitle').textContent = folder ? (folder.title || TOOLC_FOLDER) : TOOLC_FOLDER;
+  el('privateToolsCTitle').textContent = folder ? (folder.title || settings.toolcFolder) : settings.toolcFolder;
   box.innerHTML = '';
   if (!items.length) {
     const hint = document.createElement('div');
     hint.className = 'empty-hint side';
-    hint.textContent = toolFolderHint(TOOLC_FOLDER, 2, folder);
+    hint.textContent = toolFolderHint(settings.toolcFolder, 2, folder);
     box.appendChild(hint);
     return;
   }
   items.forEach(c => box.appendChild(makeSyncCard(c)));
 }
 
-/* ---------- 右侧栏：最近添加（近两周内收藏的书签） ---------- */
-const RECENT_DAYS = 14;
-
+/* ---------- 右侧栏：最近添加（时间窗由设置 recentDays 决定，默认 14 天） ---------- */
 function renderRecent() {
   const box = el('rightRecent');
   box.innerHTML = '<div class="tool-head"><span class="list-title">最近添加</span></div>';
-  const since = Date.now() - RECENT_DAYS * 24 * 3600 * 1000;   // 14 天时间窗（最近两周）
+  const since = Date.now() - settings.recentDays * 24 * 3600 * 1000;
   const items = allBookmarks()
     .filter(b => b.url && (b.dateAdded || 0) >= since)
     .sort((a, b) => (b.dateAdded || 0) - (a.dateAdded || 0));   // 最新在前
   const list = document.createElement('div');
   list.className = 'tool-list';   // 与左侧工具B 列表同款
   if (!items.length) {
-    list.innerHTML = '<div class="empty-hint side">近两周暂无收藏</div>';
+    list.innerHTML = '<div class="empty-hint side">近 ' + settings.recentDays + ' 天暂无收藏</div>';
     box.appendChild(list);
     return;
   }
@@ -1800,12 +1826,29 @@ document.addEventListener('visibilitychange', () => {
 bindEvents();
 el('search').focus();          // 新标签页打开即可直接输入，不用先点搜索框
 updateViewBtn();              // 启动时按记忆的模式更新切换按钮文字
-renderWorkFolder();
-renderPrivateFolder();
-renderPrivateFolderC();       // 左侧栏第二块：工具C
-renderRightPanel();           // 右侧栏：最近添加
 setupPageNav();
-renderTree();
+// 先读取设置（chrome.storage.sync），再按设置渲染各面板，避免先按默认值闪一下
+loadSettings().then(() => {
+  renderWorkFolder();
+  renderPrivateFolder();
+  renderPrivateFolderC();       // 左侧栏第二块：工具C
+  renderRightPanel();           // 右侧栏：最近添加
+  renderTree();
+});
+// 选项页改了设置：已打开的新标签页即时应用
+if (chrome.storage && chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'sync') return;
+    loadSettings().then(() => {
+      searchIndexCache = null;
+      renderWorkFolder();
+      renderPrivateFolder();
+      renderPrivateFolderC();
+      renderRightPanel();
+      if (searchState.open) renderSearchPanel();
+    });
+  });
+}
 
 /* 页面右下角构建标记（验证是否为最新代码） */
 const foot = document.createElement('div');

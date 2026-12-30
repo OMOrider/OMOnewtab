@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OMOnewtab 设置</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="head">
+      <h1>OMOnewtab 设置</h1>
+      <p class="sub">修改后点击保存，已打开的新标签页会自动应用。</p>
+    </header>
+
+    <form id="form" class="card" novalidate>
+      <section class="group">
+        <h2>搜索</h2>
+        <div class="row">
+          <label for="searchEngine">默认搜索引擎</label>
+          <select id="searchEngine">
+            <option value="bing">必应</option>
+            <option value="google">Google</option>
+            <option value="baidu">百度</option>
+            <option value="duckduckgo">DuckDuckGo</option>
+          </select>
+        </div>
+        <p class="hint">仍可在搜索框用前缀临时切换：g=Google、bd=百度、bing=必应、ddg=DuckDuckGo。</p>
+      </section>
+
+      <section class="group">
+        <h2>工具文件夹</h2>
+        <div class="row">
+          <label for="toolSource">来源策略</label>
+          <select id="toolSource">
+            <option value="auto">自动（名字优先、位置兜底）</option>
+            <option value="name">只按名字</option>
+            <option value="position">只按位置</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="workFolder">工作页文件夹名</label>
+          <input id="workFolder" type="text" placeholder="工具A" autocomplete="off">
+        </div>
+        <div class="row">
+          <label for="privateFolder">私人页左栏第一块</label>
+          <input id="privateFolder" type="text" placeholder="工具B" autocomplete="off">
+        </div>
+        <div class="row">
+          <label for="toolcFolder">私人页左栏第二块</label>
+          <input id="toolcFolder" type="text" placeholder="工具C" autocomplete="off">
+        </div>
+        <p class="hint">位置兜底只看书签栏里第 1/2/3 个「带书签」的文件夹；「只按位置」时名称不生效。</p>
+      </section>
+
+      <section class="group">
+        <h2>私人页</h2>
+        <div class="row">
+          <label for="recentDays">「最近添加」时间窗（天）</label>
+          <input id="recentDays" type="number" min="1" max="365" step="1">
+        </div>
+        <p class="hint">范围 1–365 天，只统计添加时间在这段时间内的书签。</p>
+      </section>
+
+      <div class="actions">
+        <button id="resetBtn" class="btn btn-plain" type="button">恢复默认</button>
+        <button id="saveBtn" class="btn btn-primary" type="submit">保存</button>
+      </div>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </form>
+  </main>
+  <script src="options.js"></script>
+</body>
+</html>

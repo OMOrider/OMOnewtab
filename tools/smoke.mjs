@@ -6,6 +6,9 @@ import vm from 'node:vm';
 const code = fs.readFileSync(new URL('../newtab.js', import.meta.url), 'utf8');
 const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 const html = fs.readFileSync(new URL('../newtab.html', import.meta.url), 'utf8');
+const optionsHtml = fs.readFileSync(new URL('../options.html', import.meta.url), 'utf8');
+const optionsJs = fs.readFileSync(new URL('../options.js', import.meta.url), 'utf8');
+const manifest = JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
 
 let textWrites = 0;   // 统计 textContent 写入次数（用来验证日期不每秒重绘）
 
@@ -124,6 +127,8 @@ const pendingTimers = new Map();   // 可控定时器：不立即执行，避免
 let timerSeq = 0;
 const bookmarkCalls = { create: [], move: [], update: [], remove: [], removeTree: [] };
 const storage = new Map();          // 可控 localStorage，用于验证展开状态持久化
+const syncValues = {};              // chrome.storage.sync 的假数据
+const storageChangeListeners = [];
 const windowListeners = {};   // 记录 window 上注册的监听，供窄屏滚轮回归测试触发
 let scrollToCalls = 0;
 let mqMatches = false;        // 可切换的媒体查询：模拟窄屏/宽屏
@@ -147,6 +152,13 @@ const chrome = {
     removeTree: (id) => { bookmarkCalls.removeTree.push(id); return Promise.resolve(); },
     onCreated: { addListener: noop }, onChanged: { addListener: noop },
     onRemoved: { addListener: noop }, onMoved: { addListener: noop },
+  },
+  storage: {
+    sync: {
+      get: (defaults) => Promise.resolve(Object.assign({}, defaults, syncValues)),
+      set: (obj) => { Object.assign(syncValues, obj); return Promise.resolve(); }
+    },
+    onChanged: { addListener: (fn) => storageChangeListeners.push(fn) }
   },
 };
 
@@ -184,7 +196,8 @@ vm.runInContext(code + `
   showToast, deleteNode, multiDelete, selectedEntries,
   expanded, loadExpanded, saveExpanded, EXPANDED_KEY,
   parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates,
-  renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow
+  renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow,
+  settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings
 };`, sandbox);
 
 const tick = () => new Promise(r => setImmediate(r));
@@ -352,7 +365,9 @@ check('位置兜底：第 3 个存在', t.resolveToolFolder('工具C', 2, toolRo
 check('位置兜底：越界返回 null', t.resolveToolFolder('工具D', 3, toolRoot) === null);
 check('空态提示：找到但没书签', t.toolFolderHint('工具B', 1, { title: '空文件夹', children: [] }).includes('还没有书签'));
 check('空态提示：没找到时说明第几个', t.toolFolderHint('工具B', 1, null).includes('第 2 个'));
-check('TOOL_SOURCE 默认 auto', /const TOOL_SOURCE = 'auto'/.test(code));
+check('设置默认值：必应 / 14 天 / auto',
+  t.settings.searchEngine === 'bing' && t.settings.recentDays === 14 && t.settings.toolSource === 'auto',
+  JSON.stringify(t.settings));
 check('私人页两块标题可写入真实文件夹名', /id="privateToolsCTitle"/.test(html) && /privateToolsTitle/.test(html));
 
 // —— 窄屏（≤880px）走原生滚动：不拦滚轮、不吸附页顶、圆点只做锚点滚动 ——
@@ -575,6 +590,36 @@ const escEv = keySearch('Escape');
 check('Esc 收起面板且不穿透', panelEl.classList.contains('hidden') && escEv.stopped === 1 && escEv.prevented === 1, JSON.stringify({ stopped: escEv.stopped, prevented: escEv.prevented }));
 check('Esc 收面板后仍在多选模式', document.body.classList.contains('multi-mode'));
 t.exitMultiMode();
+
+// —— 选项页：chrome.storage.sync 设置读写与即时应用 ——
+check('manifest 声明 storage 权限与 options_ui',
+  Array.isArray(manifest.permissions) && manifest.permissions.includes('storage')
+  && manifest.options_ui && manifest.options_ui.page === 'options.html');
+check('选项页含全部配置项',
+  ['searchEngine', 'recentDays', 'toolSource', 'workFolder', 'privateFolder', 'toolcFolder'].every(id => new RegExp('id="' + id + '"').test(optionsHtml)));
+check('选项页只加载外部脚本（无内联脚本）',
+  /<script src="options\.js"><\/script>/.test(optionsHtml) && !/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/.test(optionsHtml));
+check('选项页读写 chrome.storage.sync', /chrome\.storage\.sync\.get/.test(optionsJs) && /chrome\.storage\.sync\.set/.test(optionsJs));
+const norm = t.normalizeSettings({ searchEngine: 'xxx', recentDays: '999', toolSource: 'bad', workFolder: '  ', privateFolder: '我的B' });
+check('非法设置回退默认、天数钳制到 365',
+  norm.searchEngine === 'bing' && norm.recentDays === 365 && norm.toolSource === 'auto'
+  && norm.workFolder === '工具A' && norm.privateFolder === '我的B', JSON.stringify(norm));
+check('非数字天数回退默认 14', t.normalizeSettings({ recentDays: 'abc' }).recentDays === 14);
+check('天数小于 1 回退默认 14', t.normalizeSettings({ recentDays: 0 }).recentDays === 14);
+
+syncValues.searchEngine = 'baidu';
+syncValues.recentDays = 7;
+syncValues.toolSource = 'name';
+syncValues.workFolder = '我的工作';
+storageChangeListeners.forEach(fn => fn({ recentDays: { newValue: 7 } }, 'sync'));
+await tick(); await tick(); await tick();
+check('storage.onChanged 后设置即时生效',
+  t.settings.searchEngine === 'baidu' && t.settings.recentDays === 7
+  && t.settings.workFolder === '我的工作' && t.settings.toolSource === 'name', JSON.stringify(t.settings));
+check('最近添加渲染使用设置的天数', /Date\.now\(\) - settings\.recentDays \* 24 \* 3600 \* 1000/.test(code) && /settings\.recentDays \+ ' 天暂无收藏/.test(code));
+check('默认搜索引擎按设置生效（无前缀走百度）', t.parseSearchQuery('hello').engine === 'baidu', t.parseSearchQuery('hello').engine);
+check('显式前缀仍优先于默认引擎', t.parseSearchQuery('g hello').engine === 'google');
+check('loadSettings 原地更新设置对象', (await t.loadSettings()) === t.settings);
 
 console.log(fail.length ? '\n失败: ' + fail.join(', ') : '\n全部通过');
 process.exit(fail.length ? 1 : 0);
