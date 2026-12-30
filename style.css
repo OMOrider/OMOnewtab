@@ -708,6 +708,28 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   /* 顶部留白自适应视口高度（原垂直居中的近似效果），但内容不再因高度变化而整体移动 */
   padding: clamp(28px, 10vh, 140px) clamp(16px, 5vw, 64px) clamp(56px, 8vh, 88px);
 }
+/* 工作页右上角：设置入口（直达扩展选项页，无需去浏览器扩展管理页） */
+.page-work { position: relative; }
+.work-settings {
+  position: absolute;
+  top: clamp(12px, 2vh, 20px);
+  right: clamp(12px, 2vw, 24px);
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-sub);
+  cursor: pointer;
+  transition: background .15s, color .15s;
+  z-index: 5;
+}
+.work-settings svg { width: 19px; height: 19px; display: block; }
+.work-settings:hover { background: var(--hover); color: var(--primary); }
+.work-settings:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; color: var(--primary); }
 .page-work .cols { grid-template-columns: var(--side-w) minmax(0, 1fr) var(--side-w); }
 .page-work .col-main {
   max-width: 760px;

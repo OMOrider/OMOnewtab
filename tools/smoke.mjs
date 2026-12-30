@@ -210,6 +210,28 @@ check('rootChildren 排除 id 3', t.rootChildren().every(c => c.id !== '3'));
 check('启动时自动聚焦搜索框', document.activeElement === document.getElementById('search'));
 check('搜索框带 autofocus 属性', /<input id="search"[^>]*autofocus/.test(html));
 
+// —— 工作页右上角设置入口：优先 openOptionsPage，不可用时回退新标签打开 options.html ——
+{
+  let optionsOpened = 0;
+  chrome.runtime.openOptionsPage = () => { optionsOpened++; };
+  byId.get('workSettings').click();
+  check('工作页设置按钮调用 chrome.runtime.openOptionsPage', optionsOpened === 1, String(optionsOpened));
+  delete chrome.runtime.openOptionsPage;
+  const beforeOpen = opened.length;
+  byId.get('workSettings').click();
+  const lastOpen = openArgs[openArgs.length - 1] || [];
+  check('openOptionsPage 不可用时回退新标签打开 options.html（带 noopener）',
+    opened.length === beforeOpen + 1 && lastOpen[0] === chrome.runtime.getURL('options.html') && lastOpen[0].includes('options.html') && lastOpen[2] === 'noopener',
+    JSON.stringify(lastOpen));
+  check('设置按钮结构：title + aria-label', /<button id="workSettings"[^>]*title="设置"[^>]*aria-label="打开设置"/.test(html));
+  check('设置按钮固定在工作页右上角（absolute + top/right）',
+    /\.page-work\s*\{[^}]*position:\s*relative/.test(css)
+    && /\.work-settings\s*\{[^}]*position:\s*absolute[\s\S]{0,220}?top:\s*clamp\([\s\S]{0,220}?right:\s*clamp\(/.test(css));
+  check('设置按钮 36px 热区 + 可见焦点样式',
+    /\.work-settings\s*\{[^}]*width:\s*36px[^}]*height:\s*36px/.test(css)
+    && /\.work-settings:focus-visible\s*\{[^}]*outline:/.test(css));
+}
+
 // —— 启动只发一次 getTree（4 个面板 + 书签列表共用） ——
 check('启动 getTree 次数 = 1', treeCalls === 1, String(treeCalls));
 check('工具A 面板已渲染', byId.get('workTools').children.length > 0, String(byId.get('workTools').children.length));

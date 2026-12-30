@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-15';
+const BUILD = '20261230-16';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINES, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -1409,6 +1409,15 @@ function bindSearch(input) {
 
 function bindEvents() {
   document.querySelectorAll('.search').forEach(bindSearch);
+
+  // 工作页右上角设置入口：直接打开扩展选项页；openOptionsPage 不可用时回退新标签打开 options.html
+  el('workSettings').addEventListener('click', () => {
+    if (chrome.runtime && typeof chrome.runtime.openOptionsPage === 'function') {
+      chrome.runtime.openOptionsPage();
+    } else {
+      window.open(chrome.runtime.getURL('options.html'), '_blank', 'noopener');
+    }
+  });
 
   el('btnNew').addEventListener('click', () => openNew(null));   // 新建文件夹
   el('btnView').addEventListener('click', toggleViewMode);       // 分组/平铺切换

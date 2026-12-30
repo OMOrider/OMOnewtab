@@ -40,6 +40,7 @@ const STUB = `
   const L = { created: [], removed: [], changed: [], moved: [], storage: [] };
   const fire = (list, args) => list.forEach(fn => { try { fn.apply(null, args); } catch (e) { /* 测试桩忽略 */ } });
   window.__opened = [];
+  window.__optionsOpened = 0;
   window.__treeCalls = 0;
   window.__storageSets = 0;
   window.__fire = (type, ...args) => fire(L[type] || [], args);
@@ -61,7 +62,10 @@ const STUB = `
   const SYNC_KEY = 'omo_stub_sync';
 
   const chromeStub = {
-    runtime: { getURL: p => location.origin + '/' + String(p).replace(/^\\/+/, '') },
+    runtime: {
+      getURL: p => location.origin + '/' + String(p).replace(/^\\/+/, ''),
+      openOptionsPage() { window.__optionsOpened++; return Promise.resolve(); }
+    },
     storage: {
       sync: {
         get(defaults) {
@@ -275,6 +279,12 @@ try {
   check('收藏夹按分组渲染，移动设备书签被排除', boot.rows >= 3 && boot.sections >= 2 && !boot.rowTitles.includes('M'), JSON.stringify({ rows: boot.rows, sections: boot.sections }));
   check('启动时自动聚焦搜索框', boot.focused === 'search', String(boot.focused));
   check('roving tabindex：整张收藏列表只有一个 Tab 停靠点', boot.activeStop === 1, String(boot.activeStop));
+
+  /* ---- 工作页右上角设置入口 ---- */
+  const settingsBtn = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const w = document.getElementById('pageWork').getBoundingClientRect(); return JSON.stringify({ exists: !!b, visible: b.offsetParent !== null, title: b.getAttribute('title'), aria: b.getAttribute('aria-label'), inWork: document.getElementById('pageWork').contains(b), rightGap: Math.round(w.right - r.right), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }); })()`));
+  check('工作页右上角有设置按钮（36px 热区、贴视口右上角）', settingsBtn.exists && settingsBtn.visible && settingsBtn.title === '设置' && settingsBtn.aria === '打开设置' && settingsBtn.inWork && settingsBtn.rightGap >= 0 && settingsBtn.rightGap <= 40 && settingsBtn.top <= 40 && settingsBtn.w === 36 && settingsBtn.h === 36, JSON.stringify(settingsBtn));
+  await ev(`document.getElementById('workSettings').click()`);
+  check('点击设置按钮直接调用 openOptionsPage', await ev(`window.__optionsOpened`) === 1, String(await ev(`window.__optionsOpened`)));
 
   /* ---- roving 键盘导航 ---- */
   const nav = await ev(`(() => {
