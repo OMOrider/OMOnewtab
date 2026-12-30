@@ -69,6 +69,14 @@ async function save(obj, okText) {
   }
 }
 
+/* 退出设置页：优先关闭当前标签页；若浏览器不允许脚本关闭（例如手动在当前标签打开），回到新标签页 */
+function exitOptions() {
+  window.close();
+  setTimeout(() => {
+    if (!window.closed) location.replace(chrome.runtime.getURL('newtab.html'));
+  }, 150);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   load();
 
@@ -101,4 +109,6 @@ document.addEventListener('DOMContentLoaded', () => {
     fill(DEFAULTS);
     await save(Object.assign({}, DEFAULTS), '已恢复默认设置');
   });
+
+  $('closeBtn').addEventListener('click', exitOptions);
 });

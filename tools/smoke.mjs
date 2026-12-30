@@ -634,6 +634,11 @@ check('选项页把在线图标保存为布尔值', /faviconCdn:\s*\$\('faviconC
 check('选项页只加载外部脚本（无内联脚本）',
   /<script src="options\.js"><\/script>/.test(optionsHtml) && !/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/.test(optionsHtml));
 check('选项页读写 chrome.storage.sync', /chrome\.storage\.sync\.get/.test(optionsJs) && /chrome\.storage\.sync\.set/.test(optionsJs));
+check('选项页有「退出」按钮（普通按钮，带关闭说明）',
+  /<button id="closeBtn"[^>]*type="button"[^>]*>退出<\/button>/.test(optionsHtml) && /id="closeBtn"[^>]*title="关闭设置页/.test(optionsHtml));
+check('退出逻辑：先 window.close()，关不掉时回退新标签页',
+  /function exitOptions\(\)\s*\{\s*window\.close\(\);[\s\S]{0,220}?if \(!window\.closed\) location\.replace\(chrome\.runtime\.getURL\('newtab\.html'\)\)/.test(optionsJs)
+  && /\$\('closeBtn'\)\.addEventListener\('click', exitOptions\)/.test(optionsJs));
 const norm = t.normalizeSettings({ searchEngine: 'xxx', recentDays: '999', faviconCdn: 'yes', toolSource: 'bad', workFolder: '  ', privateFolder: '我的B' });
 check('非法设置回退默认、天数钳制到 365',
   norm.searchEngine === 'bing' && norm.recentDays === 365 && norm.toolSource === 'auto'

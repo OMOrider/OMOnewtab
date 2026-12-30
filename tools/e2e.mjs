@@ -63,7 +63,10 @@ const STUB = `
 
   const chromeStub = {
     runtime: {
-      getURL: p => location.origin + '/' + String(p).replace(/^\\/+/, ''),
+      getURL(p) {
+        const clean = String(p).replace(/^\\/+/, '');
+        return location.origin + '/' + (clean === 'newtab.html' ? 'harness.html' : clean);
+      },
       openOptionsPage() { window.__optionsOpened++; return Promise.resolve(); }
     },
     storage: {
@@ -455,6 +458,15 @@ try {
   await sleep(500);
   const reset = JSON.parse(await ev(`JSON.stringify({ engine: document.getElementById('searchEngine').value, days: document.getElementById('recentDays').value, cdn: document.getElementById('faviconCdn').checked, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
   check('恢复默认并写回默认值', reset.engine === 'bing' && reset.days === '14' && reset.cdn === false && reset.raw.recentDays === 14 && reset.raw.faviconCdn === false, JSON.stringify(reset));
+
+  const closeBtn = JSON.parse(await ev(`JSON.stringify((() => { const b = document.getElementById('closeBtn'); return { text: b.textContent.trim(), title: b.title, type: b.type, visible: b.offsetParent !== null }; })())`));
+  check('选项页有「退出」按钮（普通按钮，不触发保存）', closeBtn.text === '退出' && closeBtn.type === 'button' && closeBtn.visible && /关闭/.test(closeBtn.title), JSON.stringify(closeBtn));
+  await ev(`window.close = () => { window.__closeCalled = true; }`);
+  await ev(`document.getElementById('closeBtn').click()`);
+  check('退出按钮先调用 window.close()', await ev(`!!window.__closeCalled`) === true);
+  await sleep(600);
+  const fallbackPath = await ev(`location.pathname`);
+  check('window.close 未真正关闭时回到新标签页', fallbackPath === '/harness.html', fallbackPath);
 
   check('页面运行期间无未捕获异常', pageErrors.length === 0, pageErrors.slice(0, 2).join(' | '));
 } catch (e) {
