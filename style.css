@@ -35,9 +35,9 @@ html, body {
 }
 
 body {
-  font-family: "Maple Mono NF CN", "Maple Mono NF", "Maple Mono",
-               "Alibaba PuHuiTi 3.0", "Segoe UI", "Microsoft YaHei",
-               "PingFang SC", system-ui, sans-serif;
+  /* 系统 UI 字体优先：不依赖用户是否安装 Maple Mono，中文按系统字体回退 */
+  font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei",
+               "PingFang SC", "Noto Sans CJK SC", sans-serif;
   background: linear-gradient(180deg, #eef3fa 0%, #f6f8fb 320px);
   color: var(--text);
   font-size: 14px;
@@ -48,8 +48,7 @@ body {
 
 /* ===== 布局 ===== */
 .clock {
-  font-family: "PuHuiClock", "Maple Mono NF CN", "Segoe UI",
-               "Microsoft YaHei", sans-serif;
+  font-family: "PuHuiClock", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
   font-size: var(--clock);
   line-height: 1.12;
   font-weight: 600;
@@ -199,6 +198,7 @@ body {
 
 .search-title {
   font-size: 14px;
+  font-weight: 500;
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -248,8 +248,9 @@ body {
 }
 
 .list-title {
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--text-sub);
 }
 
@@ -310,7 +311,7 @@ body {
 .bm-folder-row.arrow-down .chevron { transform: rotate(90deg); }   /* 展开 → 箭头向下 */
 
 .bm-section-head .name {
-  font-weight: 500;
+  font-weight: 600;
   font-size: 15px;
   white-space: nowrap;
   overflow: hidden;
@@ -320,6 +321,7 @@ body {
 .bm-section-head .count {
   margin-left: auto;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-sub);
   flex-shrink: 0;
 }
@@ -363,6 +365,7 @@ body {
 
 .bm-title {
   font-size: 15px;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -370,7 +373,7 @@ body {
 }
 
 .bm-domain {
-  font-size: 14px;
+  font-size: 12px;          /* 域名弱于标题：字号更小、常规字重、次要色 */
   color: var(--text-sub);
   white-space: nowrap;
   overflow: hidden;
@@ -494,6 +497,7 @@ body {
 .bm-folder-row .count {
   margin-left: auto;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-sub);
   flex-shrink: 0;
 }
@@ -1026,6 +1030,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 
 .tool-name {
   font-size: 14px;
+  font-weight: 500;
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
