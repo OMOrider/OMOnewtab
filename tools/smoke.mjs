@@ -197,7 +197,8 @@ vm.runInContext(code + `
   expanded, loadExpanded, saveExpanded, EXPANDED_KEY,
   parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates,
   renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow,
-  settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings
+  settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings,
+  handleRowSelect, selectRangeTo
 };`, sandbox);
 
 const tick = () => new Promise(r => setImmediate(r));
@@ -620,6 +621,41 @@ check('最近添加渲染使用设置的天数', /Date\.now\(\) - settings\.rece
 check('默认搜索引擎按设置生效（无前缀走百度）', t.parseSearchQuery('hello').engine === 'baidu', t.parseSearchQuery('hello').engine);
 check('显式前缀仍优先于默认引擎', t.parseSearchQuery('g hello').engine === 'google');
 check('loadSettings 原地更新设置对象', (await t.loadSettings()) === t.settings);
+
+// —— 多选交互：Ctrl/⌘ 点击、Shift 连选、触屏常显操作按钮 ——
+const freshRows = () => list.querySelectorAll('.bm-row, .bm-folder-row');
+const rowOf = id => freshRows().find(r => r.dataset.id === id);
+const fireClick = (row, mods) => {
+  const ev = Object.assign({
+    target: row, currentTarget: row, prevented: 0, button: 0,
+    preventDefault() { this.prevented++; }, stopPropagation() {}, stopImmediatePropagation() {}
+  }, mods || {});
+  (row._listeners.click || []).forEach(fn => fn(ev));
+  return ev;
+};
+t.exitMultiMode();
+const openBefore = opened.length;
+fireClick(rowOf('11'), { ctrlKey: true });
+check('Ctrl+点击直接进入多选并选中该项', document.body.classList.contains('multi-mode') && t.multiSel.has('11'), JSON.stringify([...t.multiSel]));
+check('Ctrl+点击不会打开书签', opened.length === openBefore, String(opened.length - openBefore));
+fireClick(rowOf('21'), { shiftKey: true });
+check('Shift+点击从锚点连续选中到当前行', ['11', '12', '21'].every(id => t.multiSel.has(id)), JSON.stringify([...t.multiSel]));
+fireClick(rowOf('12'), {});
+check('多选模式下单击切换选中并更新锚点', !t.multiSel.has('12') && t.multiSel.has('11'), JSON.stringify([...t.multiSel]));
+fireClick(rowOf('21'), { shiftKey: true });
+check('Shift 连选基于新锚点（12→21）', t.multiSel.has('12') && t.multiSel.has('21'), JSON.stringify([...t.multiSel]));
+t.exitMultiMode();
+fireClick(rowOf('11'), { metaKey: true });
+check('⌘+点击同样直接进入多选', document.body.classList.contains('multi-mode') && t.multiSel.has('11'), JSON.stringify([...t.multiSel]));
+t.exitMultiMode();
+fireClick(rowOf('21'), { shiftKey: true });
+check('非多选状态 Shift+点击进入多选并选中该项', document.body.classList.contains('multi-mode') && t.multiSel.size === 1 && t.multiSel.has('21'), JSON.stringify([...t.multiSel]));
+t.exitMultiMode();
+const openBefore2 = opened.length;
+fireClick(rowOf('11'), {});
+check('普通单击仍打开书签', opened.length === openBefore2 + 1 && opened.at(-1) === 'https://a.com/', JSON.stringify(opened.slice(-1)));
+check('触屏设备常显操作按钮',
+  /@media \(hover: none\)[\s\S]*?\.bm-actions\s*\{[^}]*opacity:\s*1/.test(css));
 
 console.log(fail.length ? '\n失败: ' + fail.join(', ') : '\n全部通过');
 process.exit(fail.length ? 1 : 0);

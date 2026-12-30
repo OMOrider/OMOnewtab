@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-8';
+const BUILD = '20261230-9';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -603,7 +603,7 @@ function renderBookmarkRow(node, depth) {
 
   row.append(check, icoWrap, title, domain, actions);
   row.addEventListener('click', e => {
-    if (multiMode) { toggleSel(node.id); return; }
+    if (handleRowSelect(e, node.id)) return;   // 多选 / Ctrl(⌘)+点击 / Shift 连选
     openNode(node, e);
   });
   row.addEventListener('auxclick', e => { if (e.button === 1) { e.preventDefault(); openNode(node, e); } });
@@ -659,8 +659,8 @@ function renderFolderRow(folder, depth) {
   body.className = 'bm-folder-body';
   body.appendChild(renderChildren(folder.children || [], depth + 1));
 
-  row.addEventListener('click', () => {
-    if (multiMode) { toggleSel(folder.id); return; }   // 多选模式：切换选中
+  row.addEventListener('click', e => {
+    if (handleRowSelect(e, folder.id)) return;   // 多选 / Ctrl(⌘)+点击 / Shift 连选
     const willOpen = body.hidden;        // 当前收起 → 点击展开
     body.hidden = !willOpen;
     row.classList.toggle('arrow-down', willOpen);   // 展开 → 箭头向下；收起 → 横向
@@ -936,11 +936,13 @@ function deleteNode(node) {
 /* ---------- 多选模式（批量勾选 + 批量删除） ---------- */
 let multiMode = false;
 const multiSel = new Set();
+let multiAnchorId = null;   // Shift 连选的起点（上一次点选的行）
 
 function enterMultiMode(id) {
   multiMode = true;
   multiSel.clear();
   if (id) multiSel.add(id);
+  multiAnchorId = id || null;
   document.body.classList.add('multi-mode');
   el('multiBar').classList.remove('hidden');
   el('btnNew').classList.add('hidden');      // 多选模式替代「新建文件夹」按钮
@@ -950,6 +952,7 @@ function enterMultiMode(id) {
 function exitMultiMode() {
   multiMode = false;
   multiSel.clear();
+  multiAnchorId = null;
   document.body.classList.remove('multi-mode');
   el('multiBar').classList.add('hidden');
   el('btnNew').classList.remove('hidden');
@@ -959,7 +962,31 @@ function exitMultiMode() {
 function toggleSel(id) {
   if (multiSel.has(id)) multiSel.delete(id);
   else multiSel.add(id);
+  multiAnchorId = id;
   updateMultiUI();
+}
+
+/* 行点击统一入口：
+ * - 多选模式下单击 = 切换选中
+ * - 任意时刻 Ctrl/⌘+单击 = 直接进入多选并选中该项
+ * - Shift+单击 = 进入多选 / 多选模式下从锚点连续选到当前行
+ * 返回 true 表示已按多选处理（调用方不再执行打开/展开） */
+function handleRowSelect(e, id) {
+  const mod = !!(e && (e.ctrlKey || e.metaKey));
+  const shift = !!(e && e.shiftKey);
+  if (shift) {
+    if (e.preventDefault) e.preventDefault();
+    if (!multiMode) enterMultiMode(id);
+    else selectRangeTo(id);
+    return true;
+  }
+  if (multiMode || mod) {
+    if (e && e.preventDefault) e.preventDefault();
+    if (multiMode) toggleSel(id);
+    else enterMultiMode(id);
+    return true;
+  }
+  return false;
 }
 
 /* 多选：当前可见（没被折叠隐藏）的所有行 id */
@@ -971,6 +998,17 @@ function selectableIds() {
     .map(r => r.dataset.id);
 }
 
+/* 多选：Shift+点击 从锚点连续选到目标（加入已有选择，不清空其他已选项） */
+function selectRangeTo(id) {
+  const ids = selectableIds();
+  const a = multiAnchorId ? ids.indexOf(multiAnchorId) : -1;
+  const b = ids.indexOf(id);
+  if (a < 0 || b < 0) { toggleSel(id); return; }
+  const from = Math.min(a, b), to = Math.max(a, b);
+  for (let i = from; i <= to; i++) multiSel.add(ids[i]);
+  updateMultiUI();
+}
+
 /* 多选：点分组头 = 整组选中/取消 */
 function toggleSection(sectionId) {
   const list = el('bookmarkList');
@@ -980,6 +1018,7 @@ function toggleSection(sectionId) {
   const ids = [...sec.querySelectorAll('.bm-row, .bm-folder-row')].map(r => r.dataset.id);
   const all = ids.length > 0 && ids.every(id => multiSel.has(id));
   ids.forEach(id => { if (all) multiSel.delete(id); else multiSel.add(id); });
+  multiAnchorId = null;
   updateMultiUI();
 }
 
@@ -988,6 +1027,7 @@ function toggleSelectAll() {
   const ids = selectableIds();
   const all = ids.length > 0 && ids.every(id => multiSel.has(id));
   ids.forEach(id => { if (all) multiSel.delete(id); else multiSel.add(id); });
+  multiAnchorId = null;
   updateMultiUI();
 }
 

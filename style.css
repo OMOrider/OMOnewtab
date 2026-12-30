@@ -390,6 +390,11 @@ body {
 .bm-row:hover .bm-actions,
 .bm-row:focus-within .bm-actions { opacity: 1; }
 
+/* 触屏设备没有悬停：编辑/删除按钮常显，避免点不到 */
+@media (hover: none) {
+  .bm-actions { opacity: 1; }
+}
+
 .icon-btn {
   display: inline-flex;
   align-items: center;
