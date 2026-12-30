@@ -43,11 +43,11 @@
           <select id="workFolder"></select>
         </div>
         <div class="row">
-          <label for="privateFolder">私人页左栏第一块</label>
+          <label for="privateFolder">私人页左栏工具文件夹</label>
           <select id="privateFolder"></select>
         </div>
         <div class="row">
-          <label for="toolcFolder">私人页左栏第二块</label>
+          <label for="toolcFolder">私人页右栏工具文件夹</label>
           <select id="toolcFolder"></select>
         </div>
         <p class="hint">从书签文件夹里选择即可（显示完整路径，无需手打名称）；位置兜底只看书签栏里第 1/2/3 个「带书签」的文件夹，「只按位置」时名称不生效。</p>
@@ -60,15 +60,6 @@
           <span>在线图标补全</span>
         </label>
         <p class="hint">默认关闭：只使用浏览器本地图标缓存，取不到就显示首字母占位，不向任何第三方发请求。开启后，本地取不到图标时会把书签的域名发送给 cravatar.cn、icon.horse 来补全图标。</p>
-      </section>
-
-      <section class="group">
-        <h2>私人页</h2>
-        <div class="row">
-          <label for="recentDays">「最近添加」时间窗（天）</label>
-          <input id="recentDays" type="number" min="1" max="365" step="1">
-        </div>
-        <p class="hint">范围 1–365 天，只统计添加时间在这段时间内的书签。</p>
       </section>
 
       <div class="actions">

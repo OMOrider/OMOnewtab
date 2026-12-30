@@ -5,7 +5,6 @@
 
 const DEFAULTS = {
   searchEngine: 'bing',
-  recentDays: 14,
   faviconCdn: false,
   workFolder: '工具A',
   privateFolder: '工具B',
@@ -19,14 +18,11 @@ let folderChoices = [];   // 来自 chrome.bookmarks.getTree 的可选工具文�
 /** @param {string} id @returns {any} */
 function $(id) { return document.getElementById(id); }
 
-/* 清洗：非法值回退默认、天数钳制 1–365、文件夹名去空白且不能为空 */
+/* 清洗：非法值回退默认、文件夹名去空白且不能为空 */
 function normalize(raw) {
   const s = Object.assign({}, DEFAULTS, raw || {});
   const out = {};
   out.searchEngine = ENGINES.indexOf(s.searchEngine) >= 0 ? s.searchEngine : DEFAULTS.searchEngine;
-  let days = parseInt(s.recentDays, 10);
-  if (!isFinite(days) || days < 1) days = DEFAULTS.recentDays;
-  out.recentDays = Math.min(365, days);
   out.faviconCdn = s.faviconCdn === true;
   out.workFolder = String(s.workFolder || '').trim() || DEFAULTS.workFolder;
   out.privateFolder = String(s.privateFolder || '').trim() || DEFAULTS.privateFolder;
@@ -37,7 +33,6 @@ function normalize(raw) {
 
 function fill(s) {
   $('searchEngine').value = s.searchEngine;
-  $('recentDays').value = s.recentDays;
   $('faviconCdn').checked = !!s.faviconCdn;
   $('toolSource').value = s.toolSource;
   fillFolderSelect('workFolder', s.workFolder);
@@ -122,19 +117,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('form').addEventListener('submit', async e => {
     e.preventDefault();
-    const daysRaw = $('recentDays').value.trim();
-    if (!/^\d+$/.test(daysRaw) || parseInt(daysRaw, 10) < 1 || parseInt(daysRaw, 10) > 365) {
-      setStatus('「最近添加」天数需为 1–365 的整数', 'error');
-      $('recentDays').focus();
-      return;
-    }
     if (!$('workFolder').value.trim() || !$('privateFolder').value.trim() || !$('toolcFolder').value.trim()) {
       setStatus('工具文件夹名不能为空', 'error');
       return;
     }
     const s = normalize({
       searchEngine: $('searchEngine').value,
-      recentDays: daysRaw,
       faviconCdn: $('faviconCdn').checked,
       toolSource: $('toolSource').value,
       workFolder: $('workFolder').value,

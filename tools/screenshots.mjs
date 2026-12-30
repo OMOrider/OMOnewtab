@@ -21,7 +21,7 @@ for (const d of ['src', 'fonts', 'icons']) fs.cpSync(path.join(ROOT, d), path.jo
 
 const STUB = `
 (function () {
-  localStorage.setItem('omo_shots_sync', JSON.stringify({ faviconCdn: true, recentDays: 14 }));
+  localStorage.setItem('omo_shots_sync', JSON.stringify({ faviconCdn: true }));
   const now = Date.now(), DAY = 86400000;
   const bm = (id, title, url, parentId, index, ageDays) => ({
     id, title, url, parentId, index, dateAdded: now - Math.round(ageDays * DAY)

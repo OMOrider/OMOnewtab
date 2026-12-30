@@ -878,7 +878,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 }
 .page-home #workTools::-webkit-scrollbar-thumb:hover { background: rgba(24, 95, 165, 0.45); }
 
-/* 私人页：通栏布局，工具B 贴屏幕左侧，收藏夹在剩余空间居中 */
+/* 私人页：通栏布局，工具B 贴左、工具C 贴右，收藏夹在中间轨道居中 */
 .page-private .page-inner {
   max-width: none;
   padding: var(--pad-y) clamp(16px, 3vw, 28px);   /* 左右对称留白 */
@@ -890,44 +890,32 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   width: 100%;
 }
 
-/* 左侧栏容器：纵向分两个独立区块（工具B / 工具C），各自独立滚动 */
+/* 左右侧栏容器：左栏工具B、右栏工具C（各一块，占满栏高、各自独立滚动） */
 /* 注意：必须用固定 height（不是 max-height）——grid 行高由内容决定，
  * 子区块 flex-basis 0 会反向把内容高度算成 0，整列塌陷 */
-.page-private .col-left {
+.page-private .col-left,
+.page-private .col-right {
   position: sticky;
   top: var(--pad-y);
   height: calc(100vh - var(--pad-y) * 2);   /* 上下各留一个 --pad-y 内边距 */
   display: flex;
   flex-direction: column;
   gap: 12px;
+  overflow: hidden;
 }
 
-/* 独立区块：按内容高度排列（内容多时各自滚动），不再均分整列高度 */
-.page-private .col-left .side-block {
-  flex: 0 1 auto;
+/* 独立区块：占满所在栏的可用高度，内容超出时栏内滚动 */
+.page-private .col-left .side-block,
+.page-private .col-right .side-block {
+  flex: 1 1 auto;
   min-height: 0;
-  max-height: calc(50% - 6px);
   overflow-y: auto;
   scrollbar-width: none;
   padding-right: 2px;
 }
 
-.page-private .col-left .side-block::-webkit-scrollbar { display: none; }
-
-.page-private .col-left::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
-
-/* 右侧栏：与左侧对称——粘在视口内、内容超出时栏内独立滚动 */
-.page-private .col-right {
-  position: sticky;
-  top: var(--pad-y);
-  max-height: calc(100vh - var(--pad-y) * 2);
-  overflow-y: auto;
-  scrollbar-width: none;
-  padding-right: 2px;
-}
-
-.page-private .col-right::-webkit-scrollbar { display: none; }
-
+.page-private .col-left .side-block::-webkit-scrollbar,
+.page-private .col-right .side-block::-webkit-scrollbar { display: none; }
 
 
 .page-home { align-items: flex-start; }   /* 顶部对齐：内容固定，不随 flex 居中移动 */
@@ -955,7 +943,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 .search-anchor .search-wrap { margin: 0; }
 
 /* 私人页：收藏夹标题栏与左右侧栏的表头用同一套盒模型（12px 上内边距、顶对齐），
- * 三栏首行（工具B / 收藏夹 / 最近添加）的上缘因此落在同一条线上 */
+ * 三栏首行（工具B / 收藏夹 / 工具C）的上缘因此落在同一条线上 */
 .page-private .list-head {
   align-items: flex-start;
   margin-top: 0;
@@ -1046,7 +1034,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 }
 
 /* ===== 响应式：窄屏 ===== */
-/* 1200px 以下：工作页两侧空列折叠、让内容占满；私人页的「最近添加」移到列表下方 */
+/* 1200px 以下：首页两侧空列折叠、让内容占满；私人页的右栏（工具C）移到列表下方 */
 @media (max-width: 1200px) {
   .page-home .cols { grid-template-columns: minmax(0, 1fr); }
   .page-private .cols {
@@ -1058,28 +1046,37 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   .page-private .col-right {
     grid-area: right;
     position: static;
+    height: auto;
     max-height: none;
     overflow: visible;
     margin-top: 10px;
+  }
+  .page-private .col-right .side-block {
+    flex: none;
+    max-height: none;
+    overflow: visible;
   }
   .page-private .col-right .tool-head { position: static; }
   .page-private .col-right .tool-list { max-width: none; }
 }
 
-/* 880px 以下：单栏堆叠，工具B/工具C 变成并排两块置顶 */
+/* 880px 以下：单栏堆叠，工具B 置顶、工具C 在列表下方 */
 @media (max-width: 880px) {
   .page-private .cols {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "left" "main" "right";
     gap: 14px;
   }
-  .page-private .col-left {
+  .page-private .col-left,
+  .page-private .col-right {
     position: static;
     height: auto;
+    overflow: visible;
     flex-direction: row;
     gap: 14px;
   }
-  .page-private .col-left .side-block {
+  .page-private .col-left .side-block,
+  .page-private .col-right .side-block {
     flex: 1 1 0;
     max-height: none;
     overflow: visible;

@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-25';
+const BUILD = '20261230-26';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINES, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -955,7 +955,6 @@ let settingsOpener = null;
 /** @param {any} s */
 function fillSettingsForm(s) {
   el('setSearchEngine').value = s.searchEngine;
-  el('setRecentDays').value = String(s.recentDays);
   el('setFaviconCdn').checked = !!s.faviconCdn;
   el('setToolSource').value = s.toolSource;
   fillFolderSelect('setWorkFolder', s.workFolder);
@@ -1022,19 +1021,11 @@ function applySettings(next) {
   renderWorkFolder();
   renderPrivateFolder();
   renderPrivateFolderC();
-  renderRightPanel();
   renderTree();
   if (searchState.open) renderSearchPanel();
 }
 
 async function saveSettings() {
-  const daysRaw = el('setRecentDays').value.trim();
-  const days = parseInt(daysRaw, 10);
-  if (!/^\d+$/.test(daysRaw) || !isFinite(days) || days < 1 || days > 365) {
-    setSettingsError('「最近添加」天数需为 1–365 的整数');
-    el('setRecentDays').focus();
-    return false;
-  }
   const workFolder = el('setWorkFolder').value.trim();
   const privateFolder = el('setPrivateFolder').value.trim();
   const toolcFolder = el('setToolcFolder').value.trim();
@@ -1045,7 +1036,6 @@ async function saveSettings() {
   }
   const next = normalizeSettings({
     searchEngine: el('setSearchEngine').value,
-    recentDays: daysRaw,
     faviconCdn: el('setFaviconCdn').checked === true,
     toolSource: el('setToolSource').value,
     workFolder: workFolder,
@@ -1219,7 +1209,7 @@ function renderPrivateFolder() {
   items.forEach(c => box.appendChild(makeSyncCard(c)));
 }
 
-/* 私人页左侧栏：第二块，同步第二个工具文件夹 */
+/* 私人页右侧栏：同步第二个工具文件夹（工具C） */
 function renderPrivateFolderC() {
   const box = el('privateToolsC');
   if (!bookmarksTree) {
@@ -1238,36 +1228,6 @@ function renderPrivateFolderC() {
     return;
   }
   items.forEach(c => box.appendChild(makeSyncCard(c)));
-}
-
-/* ---------- 右侧栏：最近添加（时间窗由设置 recentDays 决定，默认 14 天） ---------- */
-function renderRecent() {
-  const box = el('rightRecent');
-  box.innerHTML = '<div class="tool-head"><span class="list-title">最近添加</span></div>';
-  const since = Date.now() - settings.recentDays * 24 * 3600 * 1000;
-  const items = allBookmarks()
-    .filter(b => b.url && (b.dateAdded || 0) >= since)
-    .sort((a, b) => (b.dateAdded || 0) - (a.dateAdded || 0));   // 最新在前
-  const list = document.createElement('div');
-  list.className = 'tool-list';   // 与左侧工具B 列表同款
-  if (!items.length) {
-    list.innerHTML = '<div class="empty-hint side">近 ' + settings.recentDays + ' 天暂无收藏</div>';
-    box.appendChild(list);
-    return;
-  }
-  for (const n of items) {
-    // 与左侧工具B 完全同款的行组件（40px 大图标 + 同间距同悬停）
-    list.appendChild(makeToolItem(n.url, n.title || hostname(n.url) || n.url));
-  }
-  box.appendChild(list);
-}
-
-function renderRightPanel() {
-  if (!bookmarksTree) {   // 收藏数据未就绪：加载完成后自动重调（与工具A/B模块一致）
-    loadTree().then(renderRightPanel);
-    return;
-  }
-  renderRecent();
 }
 
 /* ---------- 三页结构：首页 / 工作页 / 私人页 ---------- */
@@ -1341,11 +1301,11 @@ function setupPageNav() {
     if (node && typeof obs.observe === 'function') obs.observe(node);
   });
 
-  // 侧边栏/收藏夹列表/右侧栏滚轮统一处理（捕获阶段）：源头截断 + 滚到头时取消默认行为
+  // 侧边栏/收藏夹列表滚轮统一处理（捕获阶段）：源头截断 + 滚到头时取消默认行为
   // （关键：不 preventDefault 时浏览器会把滚动「链式传导」到页面，绕过所有 JS 逻辑）
   window.addEventListener('wheel', e => {
     if (isNarrowMode()) return;   // 窄屏：不拦截，交给浏览器原生滚动
-    const side = /** @type {Element} */ (e.target).closest('.page-private .col-left .side-block, .page-private .bm-list, .page-private .col-right');
+    const side = /** @type {Element} */ (e.target).closest('.page-private .col-left .side-block, .page-private .col-right .side-block, .page-private .bm-list, .page-private .col-right');
     if (!side) return;
     e.stopImmediatePropagation();
     if (lock) { e.preventDefault(); return; }   // 翻页动画中：内部容器也不滚（否则落地时列表已被误滚）
@@ -1655,7 +1615,6 @@ function bindEvents() {
         renderWorkFolder();
         renderPrivateFolder();
         renderPrivateFolderC();
-        renderRightPanel();
       });
     }, 250);
   };
@@ -1819,8 +1778,7 @@ setupPageNav();
 loadSettings().then(() => {
   renderWorkFolder();
   renderPrivateFolder();
-  renderPrivateFolderC();       // 左侧栏第二块：工具C
-  renderRightPanel();           // 右侧栏：最近添加
+  renderPrivateFolderC();       // 右侧栏：工具C
   renderTree();
 });
 // 选项页改了设置：已打开的新标签页即时应用
@@ -1835,7 +1793,6 @@ if (chrome.storage && chrome.storage.onChanged) {
       renderWorkFolder();
       renderPrivateFolder();
       renderPrivateFolderC();
-      renderRightPanel();
       renderTree();   // 图标策略（faviconCdn）变化时让书签列表重新取图标
       if (searchState.open) renderSearchPanel();
     });
