@@ -291,6 +291,16 @@ try {
   const modalOpen = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), role: document.querySelector('#settingsMask .modal').getAttribute('role'), ariaModal: document.querySelector('#settingsMask .modal').getAttribute('aria-modal'), labeled: document.querySelector('#settingsMask .modal').getAttribute('aria-labelledby'), active: document.activeElement && document.activeElement.id, optionsOpened: window.__optionsOpened, engine: document.getElementById('setSearchEngine').value, days: document.getElementById('setRecentDays').value, cdn: document.getElementById('setFaviconCdn').checked, workFolder: document.getElementById('setWorkFolder').value, rect: (() => { const r = document.querySelector('#settingsMask .modal').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), visible: r.height > 0 && r.width > 0 }; })() })`));
   check('点齿轮打开页内设置弹窗（不跳选项页、不打开新标签）', !modalOpen.hidden && modalOpen.role === 'dialog' && modalOpen.ariaModal === 'true' && modalOpen.labeled === 'settingsTitle' && modalOpen.optionsOpened === 0 && modalOpen.rect.visible, JSON.stringify(modalOpen));
   check('设置弹窗自动聚焦首项且按当前设置回填', modalOpen.active === 'setSearchEngine' && modalOpen.engine === 'bing' && modalOpen.days === '14' && modalOpen.cdn === false && modalOpen.workFolder === '工具A', JSON.stringify(modalOpen));
+  const folderSelects = JSON.parse(await ev(`JSON.stringify(['setWorkFolder', 'setPrivateFolder', 'setToolcFolder'].map(id => { const s = document.getElementById(id); return { id, tag: s.tagName, value: s.value, options: [...s.options].map(o => ({ v: o.value, t: o.textContent })) }; }))`));
+  check('工具文件夹是下拉选择：列出书签文件夹（带路径、剔除移动设备、保留当前值）',
+    folderSelects.every(s => s.tag === 'SELECT')
+    && folderSelects[0].options.some(o => o.v === '资料夹' && o.t === '书签栏 / 资料夹')
+    && folderSelects[0].options.some(o => o.v === '书签栏')
+    && folderSelects[0].options.some(o => o.v === '其他书签')
+    && !folderSelects[0].options.some(o => o.v === '移动设备书签')
+    && folderSelects[0].value === '工具A'
+    && folderSelects[0].options.some(o => o.v === '工具A' && o.t.includes('未在书签中')),
+    JSON.stringify(folderSelects[0]));
 
   // 校验：非法天数 / 空文件夹名都不写存储、不关弹窗
   await ev(`document.getElementById('setRecentDays').value = '0'; document.getElementById('setSave').click()`);
@@ -303,17 +313,17 @@ try {
   check('设置弹窗校验空文件夹名：留在弹窗、聚焦对应输入框、不写存储', !modalEmpty.hidden && modalEmpty.status.includes('工具文件夹名不能为空') && modalEmpty.sets === 0 && modalEmpty.active === 'setWorkFolder', JSON.stringify(modalEmpty));
 
   // 合法保存：页内即时应用（不刷新）、关闭弹窗、焦点归还齿轮、Toast 提示
-  await ev(`window.__modalMarker = 'kept'; document.getElementById('setRecentDays').value = '7'; document.getElementById('setSearchEngine').value = 'google'; document.getElementById('setFaviconCdn').checked = true; document.getElementById('setToolSource').value = 'auto'; document.getElementById('setWorkFolder').value = '工具A'; document.getElementById('setPrivateFolder').value = '工具B'; document.getElementById('setToolcFolder').value = '工具C'; document.getElementById('setSave').click()`);
+  await ev(`window.__modalMarker = 'kept'; document.getElementById('setRecentDays').value = '7'; document.getElementById('setSearchEngine').value = 'google'; document.getElementById('setFaviconCdn').checked = true; document.getElementById('setToolSource').value = 'auto'; document.getElementById('setWorkFolder').value = '资料夹'; document.getElementById('setPrivateFolder').value = '其他书签'; document.getElementById('setToolcFolder').value = '书签栏'; document.getElementById('setSave').click()`);
   await sleep(700);
   const modalSaved = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), marker: window.__modalMarker, sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')), active: document.activeElement && document.activeElement.id, toast: [...document.querySelectorAll('#toastStack .toast-text')].map(n => n.textContent).join('|') })`));
-  check('设置弹窗保存：页内即时生效、不刷新页面、关闭弹窗并归还焦点到齿轮', modalSaved.hidden && modalSaved.marker === 'kept' && modalSaved.sets === 1 && modalSaved.raw.searchEngine === 'google' && modalSaved.raw.recentDays === 7 && modalSaved.raw.faviconCdn === true && modalSaved.active === 'workSettings', JSON.stringify(modalSaved));
+  check('设置弹窗保存：下拉选择的文件夹生效、页内不刷新、关闭弹窗并归还焦点到齿轮', modalSaved.hidden && modalSaved.marker === 'kept' && modalSaved.sets === 1 && modalSaved.raw.searchEngine === 'google' && modalSaved.raw.recentDays === 7 && modalSaved.raw.faviconCdn === true && modalSaved.raw.workFolder === '资料夹' && modalSaved.raw.privateFolder === '其他书签' && modalSaved.raw.toolcFolder === '书签栏' && modalSaved.active === 'workSettings', JSON.stringify(modalSaved));
   check('设置保存后弹出 Toast 提示', modalSaved.toast.includes('设置已保存'), modalSaved.toast);
 
   // 再次打开回填已保存值；恢复默认仅回填表单，不立即写存储
   await ev(`document.getElementById('workSettings').click()`);
   await sleep(200);
-  const modalReopen = JSON.parse(await ev(`JSON.stringify({ engine: document.getElementById('setSearchEngine').value, days: document.getElementById('setRecentDays').value, cdn: document.getElementById('setFaviconCdn').checked, source: document.getElementById('setToolSource').value })`));
-  check('设置弹窗再次打开回填已保存值', modalReopen.engine === 'google' && modalReopen.days === '7' && modalReopen.cdn === true && modalReopen.source === 'auto', JSON.stringify(modalReopen));
+  const modalReopen = JSON.parse(await ev(`JSON.stringify({ engine: document.getElementById('setSearchEngine').value, days: document.getElementById('setRecentDays').value, cdn: document.getElementById('setFaviconCdn').checked, source: document.getElementById('setToolSource').value, work: document.getElementById('setWorkFolder').value })`));
+  check('设置弹窗再次打开回填已保存值（含所选文件夹）', modalReopen.engine === 'google' && modalReopen.days === '7' && modalReopen.cdn === true && modalReopen.source === 'auto' && modalReopen.work === '资料夹', JSON.stringify(modalReopen));
   await ev(`document.getElementById('setReset').click()`);
   await sleep(150);
   const afterReset = JSON.parse(await ev(`JSON.stringify({ engine: document.getElementById('setSearchEngine').value, days: document.getElementById('setRecentDays').value, cdn: document.getElementById('setFaviconCdn').checked, sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
@@ -534,18 +544,26 @@ try {
   await sleep(400);
   const optDefaults = JSON.parse(await ev(`JSON.stringify({ engine: document.getElementById('searchEngine').value, days: document.getElementById('recentDays').value, cdn: document.getElementById('faviconCdn').checked, raw: localStorage.getItem('omo_stub_sync') })`));
   check('选项页默认值正确且默认不开启在线图标', optDefaults.engine === 'bing' && optDefaults.days === '14' && optDefaults.cdn === false, JSON.stringify(optDefaults));
+  const optFolders = JSON.parse(await ev(`JSON.stringify(['workFolder', 'privateFolder', 'toolcFolder'].map(id => { const s = document.getElementById(id); return { id, tag: s.tagName, value: s.value, options: [...s.options].map(o => ({ v: o.value, t: o.textContent })) }; }))`));
+  check('选项页工具文件夹也是下拉选择：列出书签文件夹并保留当前默认值',
+    optFolders.every(s => s.tag === 'SELECT' && s.value)
+    && optFolders[0].options.some(o => o.v === '资料夹' && o.t === '书签栏 / 资料夹')
+    && optFolders[0].options.some(o => o.v === '书签栏')
+    && optFolders[0].options.some(o => o.v === '工具A' && o.t.includes('未在书签中'))
+    && !optFolders[0].options.some(o => o.v === '移动设备书签'),
+    JSON.stringify(optFolders[0]));
   await ev(`(() => { const d = document.getElementById('recentDays'); d.value = '0'; document.getElementById('saveBtn').click(); })()`);
   await sleep(400);
   const invalid = JSON.parse(await ev(`JSON.stringify({ status: document.getElementById('status').textContent, sets: window.__storageSets, raw: localStorage.getItem('omo_stub_sync') })`));
   check('非法天数被拒绝且不写入存储', invalid.sets === 0 && /1[–-]365|天数/.test(invalid.status), JSON.stringify(invalid));
-  await ev(`(() => { document.getElementById('recentDays').value = '7'; document.getElementById('searchEngine').value = 'google'; document.getElementById('faviconCdn').checked = true; document.getElementById('saveBtn').click(); })()`);
+  await ev(`(() => { document.getElementById('recentDays').value = '7'; document.getElementById('searchEngine').value = 'google'; document.getElementById('faviconCdn').checked = true; document.getElementById('workFolder').value = '资料夹'; document.getElementById('saveBtn').click(); })()`);
   await sleep(500);
   const saved = JSON.parse(await ev(`JSON.stringify({ status: document.getElementById('status').textContent, sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
-  check('保存合法设置写入 storage.sync', saved.sets === 1 && saved.raw.recentDays === 7 && saved.raw.searchEngine === 'google' && saved.raw.faviconCdn === true, JSON.stringify(saved));
+  check('保存合法设置写入 storage.sync（含下拉选择的文件夹）', saved.sets === 1 && saved.raw.recentDays === 7 && saved.raw.searchEngine === 'google' && saved.raw.faviconCdn === true && saved.raw.workFolder === '资料夹', JSON.stringify(saved));
   await ev(`document.getElementById('resetBtn').click()`);
   await sleep(500);
   const reset = JSON.parse(await ev(`JSON.stringify({ engine: document.getElementById('searchEngine').value, days: document.getElementById('recentDays').value, cdn: document.getElementById('faviconCdn').checked, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
-  check('恢复默认并写回默认值', reset.engine === 'bing' && reset.days === '14' && reset.cdn === false && reset.raw.recentDays === 14 && reset.raw.faviconCdn === false, JSON.stringify(reset));
+  check('恢复默认并写回默认值', reset.engine === 'bing' && reset.days === '14' && reset.cdn === false && reset.raw.recentDays === 14 && reset.raw.faviconCdn === false && reset.raw.workFolder === '工具A', JSON.stringify(reset));
 
   const closeBtn = JSON.parse(await ev(`JSON.stringify((() => { const b = document.getElementById('closeBtn'); return { text: b.textContent.trim(), title: b.title, type: b.type, visible: b.offsetParent !== null }; })())`));
   check('选项页有「退出」按钮（普通按钮，不触发保存）', closeBtn.text === '退出' && closeBtn.type === 'button' && closeBtn.visible && /回到新标签页/.test(closeBtn.title), JSON.stringify(closeBtn));

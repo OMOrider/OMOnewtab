@@ -39,6 +39,32 @@ export function collectAllBookmarks(node, out) {
   return out;
 }
 
+/**
+ * 列出可作为工具文件夹的文件夹（跳过移动设备书签 id 3 与书签节点）。
+ * 包含「书签栏」「其他书签」根分组及其所有子文件夹；按标题去重（与 findFolder 首次命中顺序一致），
+ * 每个选项带路径标签（如「书签栏 / 工具A」）便于同名/嵌套时区分。
+ * @param {any} tree chrome.bookmarks.getTree() 的根节点（t[0]）
+ * @returns {{ title: string, path: string }[]}
+ */
+export function collectFolderChoices(tree) {
+  const seen = new Set();
+  const out = [];
+  const walk = (node, trail) => {
+    for (const c of (node.children || [])) {
+      if (c.url || c.id === '3') continue;
+      const title = String(c.title || '').trim();
+      const path = trail ? trail + ' / ' + title : title;
+      if (title && !seen.has(title)) {
+        seen.add(title);
+        out.push({ title, path });
+      }
+      walk(c, path);
+    }
+  };
+  if (tree && tree.children) walk(tree, '');
+  return out;
+}
+
 /* 找到某节点的父文件夹（返回树节点；顶层根节点的父级为 null） */
 /**
  * 找到某节点的父文件夹（顶层根节点的父级为 null）。

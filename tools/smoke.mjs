@@ -224,6 +224,10 @@ check('搜索框带 autofocus 属性', /<input id="search"[^>]*autofocus/.test(h
     && /id="settingsTitle"/.test(html)
     && /role="dialog" aria-modal="true" aria-labelledby="settingsTitle"/.test(html)
     && ['setSearchEngine', 'setRecentDays', 'setFaviconCdn', 'setToolSource', 'setWorkFolder', 'setPrivateFolder', 'setToolcFolder', 'setReset', 'setCancel', 'setSave'].every(id => html.includes('id="' + id + '"')));
+  check('设置弹窗三个工具文件夹改为下拉选择',
+    /<select id="setWorkFolder" aria-label="工作页工具文件夹"><\/select>/.test(html)
+    && /<select id="setPrivateFolder"[^>]*><\/select>/.test(html)
+    && /<select id="setToolcFolder"[^>]*><\/select>/.test(html));
   check('齿轮改为页内弹窗，不再跳转扩展选项页', !/openOptionsPage/.test(read('../newtab.js')) && !/options\.html/.test(read('../newtab.js')));
   check('设置弹窗有自适应宽度与既有配色样式', /\.settings-modal\s*\{[^}]*width:\s*560px/.test(css) && /\.settings-row\s*\{[^}]*grid-template-columns:\s*168px/.test(css));
 }
@@ -626,6 +630,10 @@ check('manifest 声明 storage 权限与 options_ui',
   && manifest.options_ui && manifest.options_ui.page === 'options.html');
 check('选项页含全部配置项',
   ['searchEngine', 'recentDays', 'faviconCdn', 'toolSource', 'workFolder', 'privateFolder', 'toolcFolder'].every(id => new RegExp('id="' + id + '"').test(optionsHtml)));
+check('选项页工具文件夹也是下拉选择',
+  ['workFolder', 'privateFolder', 'toolcFolder'].every(id => new RegExp('<select id="' + id + '"></select>').test(optionsHtml)));
+check('选项页文件夹下拉来自 chrome.bookmarks.getTree 并保留当前值',
+  /chrome\.bookmarks\.getTree/.test(optionsJs) && /collectFolders/.test(optionsJs) && /未在书签中找到/.test(optionsJs));
 check('选项页把在线图标保存为布尔值', /faviconCdn:\s*\$\('faviconCdn'\)\.checked/.test(optionsJs) && /faviconCdn\s*=\s*s\.faviconCdn === true/.test(optionsJs));
 check('选项页只加载外部脚本（无内联脚本）',
   /<script src="options\.js"><\/script>/.test(optionsHtml) && !/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/.test(optionsHtml));
@@ -653,6 +661,25 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
     && filed('setRecentDays').value === String(t.settings.recentDays)
     && filed('setWorkFolder').value === t.settings.workFolder
     && filed('setFaviconCdn').checked === !!t.settings.faviconCdn);
+  {
+    const workOpts = byId.get('setWorkFolder').children.map(c => ({ v: c.value, t: c.textContent }));
+    check('文件夹下拉列出书签里的文件夹（带路径、剔除移动设备、当前值兜底）',
+      workOpts.some(o => o.v === '书签栏' && o.t === '书签栏')
+      && workOpts.some(o => o.v === '目录' && o.t === '书签栏 / 目录')
+      && workOpts.some(o => o.v === '其他书签')
+      && !workOpts.some(o => o.v === '移动设备书签')
+      && workOpts.some(o => o.v === '工具A' && o.t.includes('未在书签中找到'))
+      && byId.get('setWorkFolder').value === '工具A', JSON.stringify(workOpts));
+    const cs = t.collectFolderChoices({ children: [
+      { id: '1', title: '书签栏', children: [{ id: 'f1', title: '重复', children: [] }, { id: 'f2', title: 'A', children: [] }] },
+      { id: '2', title: '其他书签', children: [{ id: 'f3', title: '重复', children: [] }] },
+      { id: '3', title: '移动设备书签', children: [{ id: 'f4', title: '设备', children: [] }] }
+    ] });
+    check('collectFolderChoices 按标题去重（与 findFolder 首次命中一致）并剔除移动设备',
+      cs.length === 4 && cs.filter(c => c.title === '重复').length === 1
+      && cs.find(c => c.title === 'A').path === '书签栏 / A'
+      && !cs.some(c => c.title === '设备'), JSON.stringify(cs));
+  }
   check('弹窗内无 openOptionsPage 调用、齿轮未打开新标签', !chrome.runtime.openOptionsPage && opened.length === openedBefore);
   check('默认无设置状态文字', byId.get('setStatus').textContent === '');
 
@@ -670,7 +697,7 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
 
   // 空文件夹名
   filed('setRecentDays').value = '7';
-  filed('setWorkFolder').value = '  ';
+  filed('setWorkFolder').value = '';
   submitSettings();
   await tick();
   check('空文件夹名被拒绝：留在弹窗、不改存储',
@@ -685,18 +712,18 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
   filed('setRecentDays').value = '7';
   filed('setFaviconCdn').checked = true;
   filed('setToolSource').value = 'name';
-  filed('setWorkFolder').value = '我的工作';
-  filed('setPrivateFolder').value = '我的B';
-  filed('setToolcFolder').value = '我的C';
+  filed('setWorkFolder').value = '目录';
+  filed('setPrivateFolder').value = '其他书签';
+  filed('setToolcFolder').value = '书签栏';
   submitSettings();
   await tick(); await tick(); await tick();
   check('保存设置：写入 chrome.storage.sync 且只写一次干净对象',
-    JSON.stringify(syncValues) === JSON.stringify({ searchEngine: 'google', recentDays: 7, faviconCdn: true, workFolder: '我的工作', privateFolder: '我的B', toolcFolder: '我的C', toolSource: 'name' }),
+    JSON.stringify(syncValues) === JSON.stringify({ searchEngine: 'google', recentDays: 7, faviconCdn: true, workFolder: '目录', privateFolder: '其他书签', toolcFolder: '书签栏', toolSource: 'name' }),
     JSON.stringify(syncValues));
   check('保存设置：就地更新 settings 并即时生效',
     t.settings.searchEngine === 'google' && t.settings.recentDays === 7 && t.settings.faviconCdn === true
-    && t.settings.toolSource === 'name' && t.settings.workFolder === '我的工作'
-    && t.settings.privateFolder === '我的B' && t.settings.toolcFolder === '我的C', JSON.stringify(t.settings));
+    && t.settings.toolSource === 'name' && t.settings.workFolder === '目录'
+    && t.settings.privateFolder === '其他书签' && t.settings.toolcFolder === '书签栏', JSON.stringify(t.settings));
   check('保存设置：弹窗关闭并归还焦点到齿轮',
     mask.classList.contains('hidden') && document.activeElement === byId.get('workSettings'));
   check('保存设置：弹出已保存 Toast',
@@ -707,7 +734,7 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
   byId.get('workSettings').click();
   check('再次打开回填已保存值',
     filed('setSearchEngine').value === 'google' && filed('setRecentDays').value === '7'
-    && filed('setFaviconCdn').checked === true && filed('setWorkFolder').value === '我的工作');
+    && filed('setFaviconCdn').checked === true && filed('setWorkFolder').value === '目录');
   byId.get('setReset').click();
   check('恢复默认：只回填默认值到表单，不立即写存储',
     filed('setSearchEngine').value === 'bing' && filed('setRecentDays').value === '14'

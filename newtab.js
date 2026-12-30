@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-20';
+const BUILD = '20261230-21';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINES, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -12,7 +12,7 @@ import { showToast } from './src/toast.js';
 import { settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings } from './src/settings.js';
 import { urlLikeHref, searchHref, parseSearchQuery, scoreCandidate, rankCandidates, appendHighlighted } from './src/search-core.js';
 import { faviconSrc, showLetterPlaceholder, fallbackToCdn } from './src/favicon.js';
-import { countBookmarks, isRootId, collectAllBookmarks, findParent, snapshotNode, restoreNode, findNodeById, nodeContainsId } from './src/bookmark-utils.js';
+import { countBookmarks, isRootId, collectAllBookmarks, collectFolderChoices, findParent, snapshotNode, restoreNode, findNodeById, nodeContainsId } from './src/bookmark-utils.js';
 import { ROVING_SEL, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem } from './src/roving.js';
 
 /* ---------- 小工具 ---------- */
@@ -958,9 +958,33 @@ function fillSettingsForm(s) {
   el('setRecentDays').value = String(s.recentDays);
   el('setFaviconCdn').checked = !!s.faviconCdn;
   el('setToolSource').value = s.toolSource;
-  el('setWorkFolder').value = s.workFolder;
-  el('setPrivateFolder').value = s.privateFolder;
-  el('setToolcFolder').value = s.toolcFolder;
+  fillFolderSelect('setWorkFolder', s.workFolder);
+  fillFolderSelect('setPrivateFolder', s.privateFolder);
+  fillFolderSelect('setToolcFolder', s.toolcFolder);
+}
+
+/* 工具文件夹下拉：列出书签里的全部文件夹（含路径）；当前值不在书签里时也保留为选项 */
+function fillFolderSelect(id, value) {
+  const sel = el(id);
+  const current = String(value || '');
+  sel.innerHTML = '';
+  const add = (val, label) => {
+    const o = document.createElement('option');
+    o.value = val;
+    o.textContent = label;
+    sel.appendChild(o);
+  };
+  const choices = collectFolderChoices(bookmarksTree);
+  if (current && !choices.some(c => c.title === current)) add(current, current + '（未在书签中找到）');
+  choices.forEach(c => add(c.title, c.path === c.title ? c.title : c.path));
+  sel.value = current;
+}
+
+/* 书签树可能刚更新：刷新下拉选项但保留表单里当前选中的值 */
+function refreshFolderSelects() {
+  fillFolderSelect('setWorkFolder', el('setWorkFolder').value || settings.workFolder);
+  fillFolderSelect('setPrivateFolder', el('setPrivateFolder').value || settings.privateFolder);
+  fillFolderSelect('setToolcFolder', el('setToolcFolder').value || settings.toolcFolder);
 }
 
 function setSettingsError(text) {
@@ -973,6 +997,9 @@ function openSettings() {
   setSettingsError('');
   el('settingsMask').classList.remove('hidden');
   el('setSearchEngine').focus();
+  loadTree().then(() => {
+    if (!el('settingsMask').classList.contains('hidden')) refreshFolderSelects();
+  });
 }
 
 function closeSettings() {
@@ -1818,4 +1845,4 @@ console.log('[OMOnewtab] build', BUILD);
 
 
 /* 仅测试使用：tools/smoke.mjs 通过动态 import 读取这些内部引用 */
-export const __test = { BUILD, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings };
+export const __test = { BUILD, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings };

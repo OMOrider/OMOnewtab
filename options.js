@@ -14,6 +14,7 @@ const DEFAULTS = {
 };
 const ENGINES = ['bing', 'google', 'baidu', 'duckduckgo'];
 const SOURCES = ['auto', 'name', 'position'];
+let folderChoices = [];   // 来自 chrome.bookmarks.getTree 的可选工具文件夹（按标题去重）
 
 /** @param {string} id @returns {any} */
 function $(id) { return document.getElementById(id); }
@@ -39,9 +40,50 @@ function fill(s) {
   $('recentDays').value = s.recentDays;
   $('faviconCdn').checked = !!s.faviconCdn;
   $('toolSource').value = s.toolSource;
-  $('workFolder').value = s.workFolder;
-  $('privateFolder').value = s.privateFolder;
-  $('toolcFolder').value = s.toolcFolder;
+  fillFolderSelect('workFolder', s.workFolder);
+  fillFolderSelect('privateFolder', s.privateFolder);
+  fillFolderSelect('toolcFolder', s.toolcFolder);
+}
+
+/* 列出书签文件夹：跳过移动设备书签（id 3）与书签节点；按标题去重，与主页面 findFolder 首次命中一致 */
+function collectFolders(tree) {
+  const seen = new Set();
+  const out = [];
+  const walk = (node, trail) => {
+    for (const c of (node.children || [])) {
+      if (c.url || c.id === '3') continue;
+      const title = String(c.title || '').trim();
+      const path = trail ? trail + ' / ' + title : title;
+      if (title && !seen.has(title)) { seen.add(title); out.push({ title: title, path: path }); }
+      walk(c, path);
+    }
+  };
+  if (tree && tree.children) walk(tree, '');
+  return out;
+}
+
+async function loadFolders() {
+  try {
+    if (!chrome.bookmarks || typeof chrome.bookmarks.getTree !== 'function') return [];
+    const t = await chrome.bookmarks.getTree();
+    return collectFolders(t && t[0]);
+  } catch (e) { return []; }
+}
+
+/* 文件夹下拉：列出全部可选文件夹；当前保存值不在书签里时也保留为选项，避免打开就被改掉 */
+function fillFolderSelect(id, value) {
+  const sel = $(id);
+  const current = String(value || '');
+  sel.innerHTML = '';
+  const add = (val, label) => {
+    const o = document.createElement('option');
+    o.value = val;
+    o.textContent = label;
+    sel.appendChild(o);
+  };
+  if (current && !folderChoices.some(c => c.title === current)) add(current, current + '（未在书签中找到）');
+  folderChoices.forEach(c => add(c.title, c.path === c.title ? c.title : c.path));
+  sel.value = current;
 }
 
 function setStatus(text, kind) {
@@ -52,6 +94,7 @@ function setStatus(text, kind) {
 
 async function load() {
   try {
+    folderChoices = await loadFolders();
     const got = await chrome.storage.sync.get(DEFAULTS);
     fill(normalize(got));
   } catch (e) {
