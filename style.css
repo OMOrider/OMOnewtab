@@ -811,7 +811,6 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 
 /* 首页：三栏对称布局，中间内容居中 */
 .page-home {
-  position: relative;
   /* 首页上下留白：顶部比原先收紧（元素整体上移），底部保持原样；
      两者用变量共用，保证 .col-main 的限高与 .page-inner 的内边距始终一致 */
   --work-top-pad: clamp(24px, 7vh, 104px);
@@ -822,9 +821,9 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   /* 顶部留白按视口高度自适应，但比原先收紧：整体元素上移一点；内容不再因高度变化而整体移动 */
   padding: var(--work-top-pad) clamp(16px, 5vw, 64px) var(--work-bottom-pad);
 }
-/* 首页右上角：设置入口（打开页内设置弹窗，不再跳选项页） */
+/* 全局设置入口：固定在视口右上角，首页 / 工作页 / 私人页随时可见（打开页内设置弹窗） */
 .work-settings {
-  position: absolute;
+  position: fixed;
   top: clamp(12px, 2vh, 20px);
   right: clamp(12px, 2vw, 24px);
   width: 36px;
@@ -838,7 +837,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   color: var(--text-sub);
   cursor: pointer;
   transition: background .15s, color .15s;
-  z-index: 5;
+  z-index: 950;   /* 高于页面内容与翻页圆点(900)、低于弹窗遮罩(999) */
 }
 .work-settings svg { width: 19px; height: 19px; display: block; }
 .work-settings:hover { background: var(--hover); color: var(--primary); }

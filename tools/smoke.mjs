@@ -215,20 +215,23 @@ check('首页 / 工作页 / 私人页三节依次排列',
 {
   const homeStart = html.indexOf('id="pageHome"');
   const workStart = html.indexOf('id="pageWork"');
-  check('首页就是原工作页：时钟 / 搜索栏 / 工作工具 / 设置齿轮都在第一页',
+  check('首页就是原工作页：时钟 / 搜索栏 / 工作工具都在第一页',
     homeStart >= 0 && workStart > homeStart
-    && ['id="clock"', 'id="search"', 'id="workTools"', 'id="workSettings"'].every(id => { const i = html.indexOf(id); return i > homeStart && i < workStart; }));
+    && ['id="clock"', 'id="search"', 'id="workTools"'].every(id => { const i = html.indexOf(id); return i > homeStart && i < workStart; }));
+  const navIdx = html.indexOf('id="pageNav"');
+  const gearIdx = html.indexOf('id="workSettings"');
+  check('设置齿轮在三个页面之外：首页 / 工作页 / 私人页共用同一个固定入口',
+    gearIdx > navIdx && gearIdx < html.indexOf('id="ctxMenu"'));
 }
 check('工作页（第二页）是占位样式居中且不溢出',
   /\.page-work \.page-inner\s*\{[^}]*min-height:\s*100vh[^}]*justify-content:\s*center/.test(css)
   && /<section id="pageWork"[\s\S]*?工作页[\s\S]*?内容待添加[\s\S]*?<\/section>/.test(html));
 
-// —— 工作页右上角设置入口：打开页内设置弹窗（静态结构断言，交互在后文设置区测试） ——
+// —— 全局右上角设置入口：打开页内设置弹窗（静态结构断言，交互在后文设置区测试） ——
 {
   check('设置按钮结构：title + aria-label', /<button id="workSettings"[^>]*title="设置"[^>]*aria-label="打开设置"/.test(html));
-  check('设置按钮固定在工作页右上角（absolute + top/right）',
-    /\.page-home\s*\{[^}]*position:\s*relative/.test(css)
-    && /\.work-settings\s*\{[^}]*position:\s*absolute[\s\S]{0,220}?top:\s*clamp\([\s\S]{0,220}?right:\s*clamp\(/.test(css));
+  check('设置按钮全局固定右上角（position: fixed + top/right + z-index 950）',
+    /\.work-settings\s*\{[^}]*position:\s*fixed[^}]*top:\s*clamp\([^}]*right:\s*clamp\([^}]*z-index:\s*950/.test(css));
   check('设置按钮 36px 热区 + 可见焦点样式',
     /\.work-settings\s*\{[^}]*width:\s*36px[^}]*height:\s*36px/.test(css)
     && /\.work-settings:focus-visible\s*\{[^}]*outline:/.test(css));

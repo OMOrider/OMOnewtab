@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-24';
+const BUILD = '20261230-25';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINES, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -1008,7 +1008,11 @@ function closeSettings() {
   setSettingsError('');
   const opener = settingsOpener;
   settingsOpener = null;
-  if (opener && opener.isConnected !== false && typeof opener.focus === 'function' && opener.offsetParent !== null) opener.focus();
+  if (opener && opener.isConnected !== false && typeof opener.focus === 'function') {
+    // 齿轮是 position: fixed，offsetParent 恒为 null，不能用它判断可见性
+    const hidden = opener.offsetParent === null && getComputedStyle(opener).position !== 'fixed';
+    if (!hidden) opener.focus();
+  }
 }
 
 /* 把新设置原地应用到当前页面：设置对象、搜索缓存、各工具面板与书签列表 */
@@ -1535,7 +1539,7 @@ function bindSearch(input) {
 function bindEvents() {
   document.querySelectorAll('.search').forEach(bindSearch);
 
-  // 工作页右上角设置入口：打开页内设置弹窗（不跳转、不关闭标签页）
+  // 全局右上角设置入口：固定可见，任意一页点击都打开页内设置弹窗（不跳转、不关闭标签页）
   el('workSettings').addEventListener('click', openSettings);
 
   el('btnNew').addEventListener('click', () => openNew(null));   // 新建文件夹

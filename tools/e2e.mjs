@@ -288,9 +288,9 @@ try {
   check('启动停留在首页且自动聚焦搜索框', boot.scrollY === 0 && boot.focused === 'search', JSON.stringify({ scrollY: boot.scrollY, focused: boot.focused }));
   check('roving tabindex：整张收藏列表只有一个 Tab 停靠点', boot.activeStop === 1, String(boot.activeStop));
 
-  /* ---- 首页右上角设置入口 + 页内设置弹窗 ---- */
-  const settingsBtn = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const w = document.getElementById('pageHome').getBoundingClientRect(); return JSON.stringify({ exists: !!b, visible: b.offsetParent !== null, title: b.getAttribute('title'), aria: b.getAttribute('aria-label'), inHome: document.getElementById('pageHome').contains(b), rightGap: Math.round(w.right - r.right), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }); })()`));
-  check('首页右上角有设置按钮（36px 热区、贴视口右上角）', settingsBtn.exists && settingsBtn.visible && settingsBtn.title === '设置' && settingsBtn.aria === '打开设置' && settingsBtn.inHome && settingsBtn.rightGap >= 0 && settingsBtn.rightGap <= 40 && settingsBtn.top <= 40 && settingsBtn.w === 36 && settingsBtn.h === 36, JSON.stringify(settingsBtn));
+  /* ---- 全局右上角设置入口 + 页内设置弹窗 ---- */
+  const settingsBtn = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const cs = getComputedStyle(b); return JSON.stringify({ exists: !!b, visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0, title: b.getAttribute('title'), aria: b.getAttribute('aria-label'), global: b.parentElement === document.body, position: cs.position, rightGap: Math.round(window.innerWidth - r.right), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }); })()`));
+  check('设置按钮全局固定右上角（36px 热区、挂在 body 上、position: fixed）', settingsBtn.exists && settingsBtn.visible && settingsBtn.title === '设置' && settingsBtn.aria === '打开设置' && settingsBtn.global && settingsBtn.position === 'fixed' && settingsBtn.rightGap >= 0 && settingsBtn.rightGap <= 40 && settingsBtn.top <= 40 && settingsBtn.w === 36 && settingsBtn.h === 36, JSON.stringify(settingsBtn));
   await ev(`document.getElementById('workSettings').focus(); document.getElementById('workSettings').click()`);
   await sleep(200);
   const modalOpen = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), role: document.querySelector('#settingsMask .modal').getAttribute('role'), ariaModal: document.querySelector('#settingsMask .modal').getAttribute('aria-modal'), labeled: document.querySelector('#settingsMask .modal').getAttribute('aria-labelledby'), active: document.activeElement && document.activeElement.id, optionsOpened: window.__optionsOpened, engine: document.getElementById('setSearchEngine').value, days: document.getElementById('setRecentDays').value, cdn: document.getElementById('setFaviconCdn').checked, workFolder: document.getElementById('setWorkFolder').value, rect: (() => { const r = document.querySelector('#settingsMask .modal').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), visible: r.height > 0 && r.width > 0 }; })() })`));
@@ -397,6 +397,13 @@ try {
   await sleep(900);
   const onWork = JSON.parse(await ev(`JSON.stringify({ y: window.scrollY, workTop: document.getElementById('pageWork').offsetTop, activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0], title: (document.querySelector('#pageWork .page-placeholder-title') || {}).textContent, hint: (document.querySelector('#pageWork .page-placeholder-hint') || {}).textContent })`));
   check('第二页工作页是占位页且圆点可翻到并高亮', Math.abs(onWork.y - onWork.workTop) <= 2 && onWork.activeDot === '工作页' && onWork.title === '工作页' && onWork.hint === '内容待添加', JSON.stringify(onWork));
+  const gearOnWork = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const cs = getComputedStyle(b); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return JSON.stringify({ visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0, position: cs.position, top: Math.round(r.top), rightGap: Math.round(window.innerWidth - r.right), onTop: hit === b || b.contains(hit) }); })()`));
+  check('工作页上设置齿轮仍固定右上角且可点击', gearOnWork.visible && gearOnWork.position === 'fixed' && gearOnWork.top <= 40 && gearOnWork.rightGap >= 0 && gearOnWork.rightGap <= 40 && gearOnWork.onTop, JSON.stringify(gearOnWork));
+  await ev(`document.getElementById('workSettings').focus(); document.getElementById('workSettings').click()`);
+  await sleep(200);
+  check('工作页点齿轮也能打开设置弹窗', await ev(`!document.getElementById('settingsMask').classList.contains('hidden')`) === true);
+  await key('Escape');
+  await sleep(150);
 
   /* ---- roving 键盘导航 ---- */
   const nav = await ev(`(() => {
@@ -542,6 +549,13 @@ try {
   await sleep(850);
   let after = JSON.parse(await ev(`JSON.stringify({ jumping: document.documentElement.classList.contains('js-jump'), type: getComputedStyle(document.documentElement).scrollSnapType, y: window.scrollY, target: document.getElementById('pagePrivate').offsetTop })`));
   check('动画结束恢复 snap 并准确落到私人页', !after.jumping && (after.type === 'y' || after.type === 'y proximity') && Math.abs(after.y - after.target) <= 2, JSON.stringify(after));
+  const gearOnPrivate = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const cs = getComputedStyle(b); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return JSON.stringify({ visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0, position: cs.position, top: Math.round(r.top), rightGap: Math.round(window.innerWidth - r.right), onTop: hit === b || b.contains(hit) }); })()`));
+  check('私人页上设置齿轮仍固定右上角且可点击', gearOnPrivate.visible && gearOnPrivate.position === 'fixed' && gearOnPrivate.top <= 40 && gearOnPrivate.rightGap >= 0 && gearOnPrivate.rightGap <= 40 && gearOnPrivate.onTop, JSON.stringify(gearOnPrivate));
+  await ev(`document.getElementById('workSettings').focus(); document.getElementById('workSettings').click()`);
+  await sleep(200);
+  check('私人页点齿轮也能打开设置弹窗', await ev(`!document.getElementById('settingsMask').classList.contains('hidden')`) === true);
+  await key('Escape');
+  await sleep(150);
   await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 800, deviceScaleFactor: 1, mobile: false });
   await sleep(300);
   snap = JSON.parse(await ev(`JSON.stringify({ type: getComputedStyle(document.documentElement).scrollSnapType, align: getComputedStyle(document.getElementById('pageHome')).scrollSnapAlign })`));
