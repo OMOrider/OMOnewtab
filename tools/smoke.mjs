@@ -199,7 +199,8 @@ vm.runInContext(code + `
   renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow,
   settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings,
   handleRowSelect, selectRangeTo,
-  roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem
+  roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem,
+  openModal, closeModal, showMenu, hideMenu
 };`, sandbox);
 
 const tick = () => new Promise(r => setImmediate(r));
@@ -690,6 +691,73 @@ folderNow.click();
 check('展开文件夹后仍只有一个停靠点', tabStops().length === 1 && tabStops()[0] === '21', JSON.stringify(tabStops()));
 folderNow.click();
 check('收起文件夹后仍只有一个停靠点', tabStops().length === 1, JSON.stringify(tabStops()));
+
+// —— 弹窗/菜单无障碍：角色语义、焦点陷阱、焦点归还、圆点热区 ——
+check('弹窗声明为模态对话框', /<div class="modal"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="modalTitle"/.test(html));
+check('右键菜单声明 menu 语义', /id="ctxMenu"[^>]*role="menu"/.test(html));
+check('翻页圆点带 aria-label 与 aria-current',
+  /data-target="pageWork"[^>]*aria-label="工作页"[^>]*aria-current="page"/.test(html)
+  && /data-target="pagePrivate"[^>]*aria-label="私人页"/.test(html));
+check('纯图标/图标下拉补齐 aria-label', /id="searchClear"[^>]*aria-label="清空搜索"/.test(html) && /id="sortSel"[^>]*aria-label="排序方式"/.test(html));
+check('圆点热区 24px、视觉圆点仍 7px',
+  /\.page-dots button\s*\{[^}]*width:\s*24px[^}]*height:\s*24px/.test(css)
+  && /\.page-dots button::before\s*\{[^}]*width:\s*7px[^}]*height:\s*7px/.test(css));
+check('菜单项有 focus-visible 可见焦点', /\.ctx-item:focus-visible\s*\{[^}]*outline:/.test(css));
+check('弹窗 Tab 焦点陷阱代码存在', /if \(e\.key === 'Tab'\) \{[\s\S]*?focusables[\s\S]*?modal\.contains\(active\)/.test(code));
+check('aria-current 随当前页同步', /setAttribute\('aria-current', 'page'\)/.test(code) && /removeAttribute\('aria-current'\)/.test(code));
+
+// 弹窗焦点归还
+t.exitMultiMode();
+await t.renderTree(false); await tick(); await tick();
+const openerEl = itemOf('11');
+openerEl.focus();
+t.openModal();
+document.getElementById('fldTitle').focus();
+t.closeModal();
+check('关闭弹窗后焦点回到打开它的元素', document.activeElement === openerEl, document.activeElement && (document.activeElement.dataset.id || document.activeElement.id));
+t.focusRovingItem(itemOf('21'));
+const hiddenOpener = itemOf('11');
+hiddenOpener.focus();
+hiddenOpener.offsetParent = null;
+t.openModal();
+t.closeModal();
+check('打开者已隐藏时焦点回落到列表 roving 行', document.activeElement === itemOf('21'), document.activeElement && document.activeElement.dataset.id);
+hiddenOpener.offsetParent = {};
+
+// 右键菜单：打开即聚焦第一项、方向键循环、选中/Esc/Tab 关闭并归还焦点
+const openerRow = itemOf('11');
+openerRow.focus();
+let menuActionResult = 0;
+t.showMenu(10, 10, [
+  { label: '打开', action: () => { menuActionResult++; } },
+  '-',
+  { label: '删除', action: () => { menuActionResult += 10; } }
+], openerRow);
+const ctxMenuEl = byId.get('ctxMenu');
+let ctxItems = ctxMenuEl.querySelectorAll('.ctx-item');
+check('菜单打开后焦点落在第一项', ctxItems.length === 2 && document.activeElement === ctxItems[0] && ctxItems[0].getAttribute('role') === 'menuitem' && ctxMenuEl.querySelectorAll('.ctx-sep')[0].getAttribute('role') === 'separator', String(ctxItems.length));
+const menuKey = (key, extra) => (ctxMenuEl._listeners.keydown || []).forEach(fn => fn(Object.assign({ key, preventDefault() {} }, extra || {})));
+menuKey('ArrowDown');
+check('菜单 ↓ 移到下一项', document.activeElement === ctxItems[1]);
+menuKey('ArrowDown');
+check('菜单 ↓ 在末项循环回第一项', document.activeElement === ctxItems[0]);
+menuKey('ArrowUp');
+check('菜单 ↑ 从首项循环到末项', document.activeElement === ctxItems[1]);
+menuKey('Home');
+check('菜单 Home 到第一项', document.activeElement === ctxItems[0]);
+menuKey('End');
+check('菜单 End 到末项', document.activeElement === ctxItems[1]);
+menuKey('Tab');
+check('菜单 Tab 关闭并把焦点还给打开它的行', ctxMenuEl.classList.contains('hidden') && document.activeElement === openerRow, 'hidden=' + ctxMenuEl.classList.contains('hidden'));
+openerRow.focus();
+t.showMenu(10, 10, [{ label: '打开', action: () => { menuActionResult++; } }], openerRow);
+ctxItems = ctxMenuEl.querySelectorAll('.ctx-item');
+ctxItems[0].click();
+check('选中菜单项执行动作、关闭菜单并归还焦点', menuActionResult === 1 && ctxMenuEl.classList.contains('hidden') && document.activeElement === openerRow, 'action=' + menuActionResult);
+openerRow.focus();
+t.showMenu(10, 10, [{ label: '打开', action: () => {} }], openerRow);
+pressEsc();
+check('Esc 关闭菜单并把焦点还给打开它的行', ctxMenuEl.classList.contains('hidden') && document.activeElement === openerRow);
 
 console.log(fail.length ? '\n失败: ' + fail.join(', ') : '\n全部通过');
 process.exit(fail.length ? 1 : 0);

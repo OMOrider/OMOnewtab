@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-10';
+const BUILD = '20261230-11';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -681,7 +681,7 @@ function renderBookmarkRow(node, depth) {
       '-',
       { label: '编辑', action: () => openEdit(node) },
       { label: '删除', action: () => deleteNode(node), danger: true }
-    ]);
+    ], e.currentTarget);
   });
   return row;
 }
@@ -742,7 +742,7 @@ function renderFolderRow(folder, depth) {
       '-',
       { label: '重命名', action: () => openEdit(folder) },
       { label: '删除文件夹', action: () => deleteNode(folder), danger: true }
-    ]);
+    ], e.currentTarget);
   });
 
   // 按记忆的展开状态渲染（与顶层分组一致，刷新后保持）
@@ -811,7 +811,7 @@ function renderSection(rootChild) {
     e.stopPropagation();
     showMenu(e.clientX, e.clientY, [
       { label: '在此新建文件夹', action: () => openNew(rootChild.id) }
-    ]);
+    ], e.currentTarget);
   });
 
   // 按记忆的展开状态渲染
@@ -883,7 +883,7 @@ function sortFlatItems(items) {
 
 function renderTree(force) {
   // 首次加载复用共用请求；之后每次重绘都强制取最新数据（调用方已刷新过时可传 false）
-  loadTree(force === undefined ? !!bookmarksTree : force).then(() => {
+  return loadTree(force === undefined ? !!bookmarksTree : force).then(() => {
     const list = el('bookmarkList');
     const keepScroll = list.scrollTop;   // 列表就是滚动容器，重建前先记住位置
     list.innerHTML = '';
@@ -1184,8 +1184,32 @@ function syncModal() {
   if (isNew || isMove) fillParentOptions();
 }
 
-function openModal() { el('modalMask').classList.remove('hidden'); }
-function closeModal() { el('modalMask').classList.add('hidden'); }
+let modalOpener = null;   // 打开弹窗前的焦点元素（关闭时归还）
+
+function openModal() {
+  // 只在「确实从关闭变为打开」时记录打开者，避免嵌套打开把原始来源覆盖掉
+  if (el('modalMask').classList.contains('hidden')) modalOpener = document.activeElement || null;
+  el('modalMask').classList.remove('hidden');
+}
+
+function closeModal() {
+  if (el('modalMask').classList.contains('hidden')) return;
+  el('modalMask').classList.add('hidden');
+  restoreModalFocus();
+}
+
+/* 把焦点还给打开弹窗的元素；它已被删除/隐藏（例如保存后列表重绘）时，
+ * 落到列表里当前的 roving 行，避免焦点掉到 body */
+function restoreModalFocus() {
+  const opener = modalOpener;
+  modalOpener = null;
+  if (opener && opener.isConnected !== false && typeof opener.focus === 'function' && opener.offsetParent !== null) {
+    opener.focus();
+    return;
+  }
+  const active = applyRovingTabindex();
+  if (active && typeof active.focus === 'function') active.focus();
+}
 
 /* 新建：仅支持新建文件夹 */
 function openNew(parentId) {
@@ -1267,35 +1291,54 @@ async function saveModal() {
     showToast('保存失败：' + ((err && err.message) || err), { type: 'error' });
     return;
   }
+  // 先等列表按最新数据重绘完，再关弹窗：这样关闭时的焦点归还能落在重建后的那一行
+  await renderTree();
   closeModal();
-  renderTree();
 }
 
 /* ---------- 自定义右键菜单 ---------- */
 const ctxMenu = el('ctxMenu');
+let ctxOpener = null;   // 打开菜单前的焦点元素（Esc/选中后归还）
 
-function showMenu(x, y, items) {
+function showMenu(x, y, items, opener) {
   ctxMenu.innerHTML = '';
+  ctxOpener = opener || document.activeElement || null;
   for (const it of items) {
     if (it === '-') {
       const s = document.createElement('div');
       s.className = 'ctx-sep';
+      s.setAttribute('role', 'separator');
       ctxMenu.appendChild(s);
       continue;
     }
     const b = document.createElement('button');
     b.className = 'ctx-item' + (it.danger ? ' danger' : '');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
     b.textContent = it.label;
-    b.addEventListener('click', () => { hideMenu(); it.action(); });
+    b.addEventListener('click', () => { hideMenu({ restoreFocus: true }); it.action(); });
     ctxMenu.appendChild(b);
   }
   ctxMenu.classList.remove('hidden');
   const r = ctxMenu.getBoundingClientRect();
   ctxMenu.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
   ctxMenu.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 8)) + 'px';
+  // 菜单打开后焦点进入第一项：键盘呼出后 ↑/↓/Enter 直接可用
+  const first = ctxMenu.querySelector('.ctx-item');
+  if (first && typeof first.focus === 'function') first.focus();
 }
 
-function hideMenu() { ctxMenu.classList.add('hidden'); }
+/* opts.restoreFocus：Esc/选中菜单项/Tab 关闭时把焦点还给打开菜单的行；
+ * 点击别处/滚动关闭时不抢焦点（焦点应留在用户刚点的元素上） */
+function hideMenu(opts) {
+  const wasOpen = !ctxMenu.classList.contains('hidden');
+  ctxMenu.classList.add('hidden');
+  const opener = ctxOpener;
+  ctxOpener = null;
+  if (wasOpen && opts && opts.restoreFocus && opener && opener.isConnected !== false && typeof opener.focus === 'function') {
+    opener.focus();
+  }
+}
 
 /* ---------- 工作页：固定工具 + 上下翻页导航 ---------- */
 function makeToolItem(url, name) {
@@ -1505,15 +1548,22 @@ function setupPageNav() {
 
   // 底部指示点：点击跳页，滚动时高亮当前页
   const nav = el('pageNav');
+  const setActiveDot = targetId => {
+    nav.querySelectorAll('button').forEach(b => {
+      const on = b.dataset.target === targetId;
+      b.classList.toggle('active', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+  };
   nav.querySelectorAll('button').forEach(btn => {
-    btn.addEventListener('click', () => jump(el(btn.dataset.target)));
+    btn.addEventListener('click', () => {
+      setActiveDot(btn.dataset.target);
+      jump(el(btn.dataset.target));
+    });
   });
   const obs = new IntersectionObserver(entries => {
     entries.forEach(en => {
-      if (en.isIntersecting) {
-        nav.querySelectorAll('button').forEach(b =>
-          b.classList.toggle('active', b.dataset.target === en.target.id));
-      }
+      if (en.isIntersecting) setActiveDot(en.target.id);
     });
   }, { threshold: 0.4 });
   obs.observe(pageWork);
@@ -1712,13 +1762,44 @@ function bindEvents() {
   el('btnSave').addEventListener('click', saveModal);
   el('btnCancel').addEventListener('click', closeModal);
   el('modalMask').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
+  // 弹窗无障碍：Tab / Shift+Tab 焦点陷阱（只在弹窗内可见控件间循环）；
   // 弹窗里任意输入框回车即保存（下拉框/按钮保留自己的行为）
   el('modalMask').addEventListener('keydown', e => {
+    if (e.key === 'Tab') {
+      const modal = el('modalMask').querySelector('.modal');
+      if (!modal) return;
+      const focusables = [...modal.querySelectorAll('input, select, button')]
+        .filter(el => !el.disabled && el.offsetParent !== null);
+      if (!focusables.length) { e.preventDefault(); return; }
+      const first = focusables[0], last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || !modal.contains(active)) { e.preventDefault(); last.focus(); }
+      } else if (active === last || !modal.contains(active)) {
+        e.preventDefault(); first.focus();
+      }
+      return;
+    }
     if (e.key !== 'Enter' || e.isComposing) return;
     const tag = e.target.tagName;
     if (tag === 'SELECT' || tag === 'BUTTON' || tag === 'TEXTAREA') return;
     e.preventDefault();
     saveModal();
+  });
+
+  // 右键菜单键盘操作：↑/↓ 在菜单项间循环，Home/End 跳首尾，Tab 关闭并归还焦点
+  ctxMenu.addEventListener('keydown', e => {
+    const items = [...ctxMenu.querySelectorAll('.ctx-item')];
+    if (!items.length) return;
+    if (e.key === 'Tab') { e.preventDefault(); hideMenu({ restoreFocus: true }); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const i = items.indexOf(document.activeElement);
+    let next = 0;
+    if (e.key === 'ArrowDown') next = i < 0 ? 0 : (i + 1) % items.length;
+    else if (e.key === 'ArrowUp') next = i < 0 ? items.length - 1 : (i - 1 + items.length) % items.length;
+    else if (e.key === 'End') next = items.length - 1;
+    items[next].focus();
   });
 
   // 空白处右键 → 新建文件夹（仅第二页收藏区；第一页不拦截右键，保持浏览器默认菜单）
@@ -1730,7 +1811,7 @@ function bindEvents() {
     if (e.target.closest('.bm-row') || e.target.closest('.bm-folder-row') || e.target.closest('.bm-section-head')) return;
     showMenu(e.clientX, e.clientY, [
       { label: '新建文件夹', action: () => openNew(null) }
-    ]);
+    ], document.activeElement);
   });
 
   document.addEventListener('click', hideMenu);
@@ -1738,7 +1819,7 @@ function bindEvents() {
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     // Esc 逐层关闭：只处理当前最上层，不同时关掉下面几层
-    if (!ctxMenu.classList.contains('hidden')) { hideMenu(); return; }
+    if (!ctxMenu.classList.contains('hidden')) { hideMenu({ restoreFocus: true }); return; }
     if (!el('modalMask').classList.contains('hidden')) { closeModal(); return; }
     if (multiMode) exitMultiMode();
   });

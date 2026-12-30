@@ -26,7 +26,7 @@
                      role="combobox" aria-label="搜索或打开网址"
                      aria-expanded="false" aria-controls="searchPanel"
                      aria-autocomplete="list">
-              <button id="searchClear" class="search-clear hidden" type="button" title="清空">
+              <button id="searchClear" class="search-clear hidden" type="button" title="清空" aria-label="清空搜索">
                 <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
               </button>
               <!-- 命令面板：本地书签/工具即时结果 + 底部固定的网页搜索行 -->
@@ -78,7 +78,7 @@
                 <button id="multiDelete" class="btn btn-danger btn-sm" type="button">删除</button>
                 <button id="multiExit" class="btn btn-plain btn-sm" type="button">退出</button>
               </span>
-              <select id="sortSel" class="sort-select hidden" title="排序方式">
+              <select id="sortSel" class="sort-select hidden" title="排序方式" aria-label="排序方式">
                 <option value="default">默认</option>
                 <option value="name">名称</option>
                 <option value="time">时间</option>
@@ -99,15 +99,15 @@
   </section>
 
   <!-- 页面指示点 -->
-  <nav id="pageNav" class="page-dots">
-    <button type="button" data-target="pageWork" class="active" title="工作页"></button>
-    <button type="button" data-target="pagePrivate" title="私人页"></button>
+  <nav id="pageNav" class="page-dots" aria-label="页面切换">
+    <button type="button" data-target="pageWork" class="active" title="工作页" aria-label="工作页" aria-current="page"></button>
+    <button type="button" data-target="pagePrivate" title="私人页" aria-label="私人页"></button>
   </nav>
 
-  <div id="ctxMenu" class="ctx-menu hidden"></div>
+  <div id="ctxMenu" class="ctx-menu hidden" role="menu" aria-label="操作菜单"></div>
 
   <div id="modalMask" class="modal-mask hidden">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <h3 id="modalTitle">新建文件夹</h3>
       <div class="form-row" id="titleRow">
         <label for="fldTitle">名称</label>
