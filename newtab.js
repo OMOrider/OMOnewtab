@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-9';
+const BUILD = '20261230-10';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -558,6 +558,57 @@ function rowKey(e, primary, node) {
   }
 }
 
+/* ---------- 列表键盘导航：roving tabindex ----------
+ * 整张收藏列表（分组头 + 书签行 + 文件夹行）只保留一个 Tab 停靠点：
+ * 当前行 tabindex=0、其余 -1，用 ↑/↓ 移动时焦点跟着走，重绘后回到上次的行。
+ * 每行右侧的编辑/删除按钮也只有当前行能 Tab 到，避免 N 行 × 2 个按钮大量停靠。 */
+const ROVING_SEL = '.bm-section-head, .bm-row, .bm-folder-row';
+const roving = { id: null };   // 上次聚焦的行（下次 Tab 进列表落在这里）
+
+function rovingItems() {
+  const list = el('bookmarkList');
+  if (!list) return [];
+  return [...list.querySelectorAll(ROVING_SEL)].filter(r => r.offsetParent !== null);
+}
+
+function rovingAllItems() {
+  const list = el('bookmarkList');
+  return list ? [...list.querySelectorAll(ROVING_SEL)] : [];
+}
+
+function rovingItemFrom(target) {
+  if (!target || typeof target.closest !== 'function') return null;
+  return target.closest(ROVING_SEL);
+}
+
+/* 把一项设为唯一 Tab 停靠点：其余行（含折叠隐藏的行）与行内按钮全部退出 Tab 序列 */
+function setRovingActive(active) {
+  rovingAllItems().forEach(item => {
+    const isActive = item === active;
+    item.tabIndex = isActive ? 0 : -1;
+    item.querySelectorAll('.icon-btn').forEach(btn => { btn.tabIndex = isActive ? 0 : -1; });
+  });
+}
+
+/* 渲染或展开/收起后重新分配：优先回到 roving.id；不在可见列表里就取第一项 */
+function applyRovingTabindex() {
+  const items = rovingItems();
+  if (!items.length) return null;
+  let active = roving.id ? items.find(i => i.dataset.id === roving.id) : null;
+  if (!active) active = items[0];
+  roving.id = active.dataset.id;
+  setRovingActive(active);
+  return active;
+}
+
+/* 把焦点移到某行并让它成为唯一 Tab 停靠点 */
+function focusRovingItem(item) {
+  if (!item) return;
+  roving.id = item.dataset.id;
+  setRovingActive(item);
+  if (typeof item.focus === 'function') item.focus();
+}
+
 function renderBookmarkRow(node, depth) {
   const row = document.createElement('div');
   row.className = 'bm-row';
@@ -566,7 +617,7 @@ function renderBookmarkRow(node, depth) {
   row.dataset.url = node.url || '';
   row.dataset.parentId = node.parentId || '';
   row.draggable = true;      // 支持拖到其他文件夹
-  row.tabIndex = 0;          // 键盘可达：Tab 进入列表，方向键上下移动
+  row.tabIndex = -1;         // 由 roving tabindex 统一分配（渲染收尾决定唯一停靠点）
   row.setAttribute('role', 'link');
 
   const icoWrap = document.createElement('span');
@@ -595,11 +646,21 @@ function renderBookmarkRow(node, depth) {
 
   const actions = document.createElement('span');
   actions.className = 'bm-actions';
-  actions.innerHTML =
-    '<button class="icon-btn edit" title="编辑">' + SVG.edit + '</button>' +
-    '<button class="icon-btn danger del" title="删除">' + SVG.trash + '</button>';
-  actions.querySelector('.edit').addEventListener('click', e => { e.stopPropagation(); openEdit(node); });
-  actions.querySelector('.del').addEventListener('click', e => { e.stopPropagation(); deleteNode(node); });
+  const editBtn = document.createElement('button');
+  editBtn.className = 'icon-btn edit';
+  editBtn.title = '编辑';
+  editBtn.setAttribute('aria-label', '编辑');
+  editBtn.tabIndex = -1;
+  editBtn.innerHTML = SVG.edit;
+  const delBtn = document.createElement('button');
+  delBtn.className = 'icon-btn danger del';
+  delBtn.title = '删除';
+  delBtn.setAttribute('aria-label', '删除');
+  delBtn.tabIndex = -1;
+  delBtn.innerHTML = SVG.trash;
+  editBtn.addEventListener('click', e => { e.stopPropagation(); openEdit(node); });
+  delBtn.addEventListener('click', e => { e.stopPropagation(); deleteNode(node); });
+  actions.append(editBtn, delBtn);
 
   row.append(check, icoWrap, title, domain, actions);
   row.addEventListener('click', e => {
@@ -635,7 +696,7 @@ function renderFolderRow(folder, depth) {
   row.dataset.id = folder.id;
   row.dataset.parentId = folder.parentId || '';
   row.draggable = true;      // 支持拖到其他文件夹
-  row.tabIndex = 0;          // 键盘可达
+  row.tabIndex = -1;         // 由 roving tabindex 统一分配
   row.setAttribute('role', 'button');
   const chev = document.createElement('span');
   chev.className = 'chevron';
@@ -667,6 +728,7 @@ function renderFolderRow(folder, depth) {
     row.setAttribute('aria-expanded', String(willOpen));
     if (willOpen) expanded.add(folder.id); else expanded.delete(folder.id);
     saveExpanded();
+    applyRovingTabindex();   // 子项可见性变了：重新确认唯一 Tab 停靠点在可见行上
   });
   row.addEventListener('keydown', e => rowKey(e, () => row.click(), folder));
   row.addEventListener('contextmenu', e => {
@@ -712,7 +774,7 @@ function renderSection(rootChild) {
   head.className = 'bm-section-head';
   head.dataset.id = rootChild.id;
   head.draggable = true;     // 支持拖到另一个顶级分组
-  head.tabIndex = 0;         // 键盘可达
+  head.tabIndex = -1;        // 由 roving tabindex 统一分配
   head.setAttribute('role', 'button');
   const chev = document.createElement('span');
   chev.className = 'chevron';
@@ -741,6 +803,7 @@ function renderSection(rootChild) {
     head.setAttribute('aria-expanded', String(willOpen));
     if (willOpen) expanded.add(rootChild.id); else expanded.delete(rootChild.id);
     saveExpanded();
+    applyRovingTabindex();   // 子项可见性变了：重新确认唯一 Tab 停靠点在可见行上
   });
   head.addEventListener('keydown', e => rowKey(e, () => head.click(), rootChild));
   head.addEventListener('contextmenu', e => {
@@ -841,6 +904,7 @@ function renderTree(force) {
     }
     list.appendChild(frag);
     list.scrollTop = keepScroll;         // 重建后还原，避免列表跳回顶部
+    applyRovingTabindex();               // 整张列表只留一个 Tab 停靠点（优先回到上次聚焦的行）
     el('emptyHint').classList.toggle('hidden', total > 0);
   }).catch(err => {
     el('bookmarkList').innerHTML = '<div class="empty-hint">读取收藏失败：' + esc(err.message) + '</div>';
@@ -1709,12 +1773,10 @@ function bindEvents() {
   const bmList = el('bookmarkList');
   let dragId = null;
 
-  /* 列表键盘导航：↑/↓ 在可见行之间移动焦点，←/→ 收起/展开文件夹，Home/End 跳首尾 */
-  const rowsInView = () => [...bmList.querySelectorAll('.bm-row, .bm-folder-row, .bm-section-head')]
-    .filter(r => r.offsetParent !== null);
+  /* 列表键盘导航：↑/↓ 在可见行之间移动焦点（同步 roving tabindex），←/→ 收起/展开，Home/End 跳首尾 */
   bmList.addEventListener('keydown', e => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-    const rows = rowsInView();
+    const rows = rovingItems();
     if (!rows.length) return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const cur = document.activeElement;
@@ -1729,12 +1791,20 @@ function bindEvents() {
       return;
     }
     e.preventDefault();
-    const at = rows.indexOf(document.activeElement);
+    const at = rows.indexOf(rovingItemFrom(document.activeElement));
     let next = 0;
     if (e.key === 'ArrowDown') next = at < 0 ? 0 : Math.min(rows.length - 1, at + 1);
     else if (e.key === 'ArrowUp') next = at < 0 ? 0 : Math.max(0, at - 1);
     else if (e.key === 'End') next = rows.length - 1;
-    rows[next].focus();
+    focusRovingItem(rows[next]);
+  });
+
+  // 鼠标点击/程序聚焦到某行时，把唯一 Tab 停靠点同步到该行
+  bmList.addEventListener('focusin', e => {
+    const item = rovingItemFrom(e.target);
+    if (!item || item.dataset.id === roving.id) return;
+    roving.id = item.dataset.id;
+    setRovingActive(item);
   });
 
   bmList.addEventListener('dragstart', e => {

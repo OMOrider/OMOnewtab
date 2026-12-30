@@ -410,6 +410,7 @@ body {
 
 .icon-btn:hover { background: rgba(0, 0, 0, 0.08); color: var(--text); }
 .icon-btn.danger:hover { background: rgba(163, 45, 45, 0.1); color: var(--danger); }
+.icon-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 
 .icon-btn svg { width: 14px; height: 14px; }
 

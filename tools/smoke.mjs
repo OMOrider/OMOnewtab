@@ -198,7 +198,8 @@ vm.runInContext(code + `
   parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates,
   renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow,
   settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings,
-  handleRowSelect, selectRangeTo
+  handleRowSelect, selectRangeTo,
+  roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem
 };`, sandbox);
 
 const tick = () => new Promise(r => setImmediate(r));
@@ -268,7 +269,10 @@ const byData = id => rows.find(r => r.dataset.id === id);
 const bmA = byData('11');
 const folder12 = byData('12');
 const head1 = byData('1');
-check('书签行可聚焦', bmA && bmA.tabIndex === 0 && bmA.getAttribute('role') === 'link', bmA && (bmA.tabIndex + '/' + bmA.getAttribute('role')));
+check('列表初始只有一个 Tab 停靠点（首项为分组头）',
+  head1 && head1.tabIndex === 0 && bmA && bmA.tabIndex === -1 && folder12 && folder12.tabIndex === -1,
+  [head1, bmA, folder12].map(r => r && r.tabIndex).join('/'));
+check('书签行 role=link', bmA && bmA.getAttribute('role') === 'link');
 check('书签行 aria-label', bmA && /A/.test(bmA.getAttribute('aria-label') || ''), bmA && bmA.getAttribute('aria-label'));
 check('文件夹行 role=button', folder12 && folder12.getAttribute('role') === 'button', folder12 && folder12.getAttribute('role'));
 check('文件夹默认收起 aria-expanded=false', folder12 && folder12.getAttribute('aria-expanded') === 'false', folder12 && folder12.getAttribute('aria-expanded'));
@@ -656,6 +660,36 @@ fireClick(rowOf('11'), {});
 check('普通单击仍打开书签', opened.length === openBefore2 + 1 && opened.at(-1) === 'https://a.com/', JSON.stringify(opened.slice(-1)));
 check('触屏设备常显操作按钮',
   /@media \(hover: none\)[\s\S]*?\.bm-actions\s*\{[^}]*opacity:\s*1/.test(css));
+
+// —— roving tabindex：整张列表只留一个 Tab 停靠点 ——
+t.exitMultiMode();
+await t.renderTree(false); await tick(); await tick();
+const allItems = () => list.querySelectorAll('.bm-row, .bm-folder-row, .bm-section-head');
+const tabStops = () => allItems().filter(r => r.tabIndex === 0).map(r => r.dataset.id);
+const itemOf = id => allItems().find(r => r.dataset.id === id);
+check('渲染后整张列表只有一个 tabIndex=0', JSON.stringify(tabStops()) === '["1"]', JSON.stringify(tabStops()));
+t.focusRovingItem(itemOf('11'));
+check('聚焦到书签行后停靠点跟着走', JSON.stringify(tabStops()) === '["11"]', JSON.stringify(tabStops()));
+const editBtns = itemOf('11').querySelectorAll('.icon-btn');
+check('当前行的编辑/删除按钮可 Tab 到', editBtns.length === 2 && editBtns.every(b => b.tabIndex === 0), String(editBtns.map(b => b.tabIndex)));
+const otherBtns = itemOf('21').querySelectorAll('.icon-btn');
+check('非当前行的按钮不在 Tab 序列里', otherBtns.length === 2 && otherBtns.every(b => b.tabIndex === -1), String(otherBtns.map(b => b.tabIndex)));
+const listKey = (key) => (list._listeners.keydown || []).forEach(fn => fn({ key, preventDefault() {}, target: document.activeElement }));
+listKey('ArrowDown');
+check('方向键 ↓ 移到下一可见行并同步停靠点', document.activeElement && document.activeElement.dataset.id === '12' && JSON.stringify(tabStops()) === '["12"]', (document.activeElement && document.activeElement.dataset.id) + ' / ' + JSON.stringify(tabStops()));
+check('旧行的按钮随焦点移走变为 -1', editBtns.every(b => b.tabIndex === -1), String(editBtns.map(b => b.tabIndex)));
+listKey('End');
+check('End 跳到最后一个可见行', document.activeElement && document.activeElement.dataset.id === '21' && JSON.stringify(tabStops()) === '["21"]', (document.activeElement && document.activeElement.dataset.id) + ' / ' + JSON.stringify(tabStops()));
+listKey('Home');
+check('Home 跳到第一行', document.activeElement && document.activeElement.dataset.id === '1' && JSON.stringify(tabStops()) === '["1"]', (document.activeElement && document.activeElement.dataset.id) + ' / ' + JSON.stringify(tabStops()));
+t.focusRovingItem(itemOf('21'));
+await t.renderTree(false); await tick(); await tick();
+check('重绘后仍回到上次聚焦的行', JSON.stringify(tabStops()) === '["21"]' && t.roving.id === '21', JSON.stringify(tabStops()) + ' / ' + t.roving.id);
+const folderNow = itemOf('12');
+folderNow.click();
+check('展开文件夹后仍只有一个停靠点', tabStops().length === 1 && tabStops()[0] === '21', JSON.stringify(tabStops()));
+folderNow.click();
+check('收起文件夹后仍只有一个停靠点', tabStops().length === 1, JSON.stringify(tabStops()));
 
 console.log(fail.length ? '\n失败: ' + fail.join(', ') : '\n全部通过');
 process.exit(fail.length ? 1 : 0);
