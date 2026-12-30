@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-12';
+const BUILD = '20261230-13';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -449,7 +449,7 @@ function activateSearchRow(idx) {
   if (!row) return;
   const url = row.type === 'item' ? row.item.url : row.url;
   if (!url) return;
-  window.open(url, '_blank');
+  window.open(url, '_blank', 'noopener');
   hideSearchPanel();
 }
 
@@ -502,6 +502,8 @@ function fallbackToCdn(img, url) {
 /* ---------- 收藏夹：状态与渲染 ---------- */
 let bookmarksTree = null;
 let treePromise = null;
+/* saveModal 保存后会自己重绘列表：短时间内忽略这次保存触发的书签事件防抖刷新，避免重复重绘 */
+let selfRefreshUntil = 0;
 
 /* 收藏树共用一次 getTree：多个面板同时初始化时只发一个请求；
  * force=true 用于数据已经变过、必须拿最新树的场景。 */
@@ -532,12 +534,18 @@ function saveExpanded() {
 
 const expanded = new Set(loadExpanded());
 
+/* 书签计数记忆化：按节点对象缓存，同一棵树里每个分组/文件夹只递归统计一次 */
+const countCache = new WeakMap();
 function countBookmarks(node) {
+  if (!node) return 0;
+  const cached = countCache.get(node);
+  if (cached !== undefined) return cached;
   let n = 0;
   for (const c of (node.children || [])) {
     if (c.url) n++;
     else n += countBookmarks(c);
   }
+  countCache.set(node, n);
   return n;
 }
 
@@ -690,7 +698,7 @@ function renderBookmarkRow(node, depth) {
     if (multiMode) { toggleSel(node.id); return; }   // 多选模式：右键也切换选中
     showMenu(e.clientX, e.clientY, [
       { label: '打开', action: () => { window.location.href = node.url; } },
-      { label: '在新标签页打开', action: () => { window.open(node.url, '_blank'); } },
+      { label: '在新标签页打开', action: () => { window.open(node.url, '_blank', 'noopener'); } },
       '-',
       { label: '多选', action: () => enterMultiMode(node.id) },
       '-',
@@ -928,7 +936,7 @@ function renderTree(force) {
 
 function openNode(node) {
   if (!node.url) return;
-  window.open(node.url, '_blank');   // 点击收藏始终在新标签页打开，当前页保持不动
+  window.open(node.url, '_blank', 'noopener');   // 点击收藏始终在新标签页打开，当前页保持不动
 }
 
 /* ---------- 增删改 ---------- */
@@ -1279,6 +1287,7 @@ async function saveModal() {
       // 新建：仅文件夹
       if (!title) { showToast('请填写名称', { type: 'error' }); el('fldTitle').focus(); return; }
       const parentId = el('fldParent').value;
+      selfRefreshUntil = Date.now() + 1000;
       await chrome.bookmarks.create({ parentId: parentId, title: title });
     } else if (modalState.mode === 'move') {
       // 批量移动：选中的 N 项移到目标文件夹
@@ -1290,6 +1299,7 @@ async function saveModal() {
           return;
         }
       }
+      selfRefreshUntil = Date.now() + 1000;
       await Promise.all([...multiSel].map(id => chrome.bookmarks.move(id, { parentId: parentId })));
       exitMultiMode();
     } else {
@@ -1299,9 +1309,11 @@ async function saveModal() {
         if (!url) { showToast('请填写网址', { type: 'error' }); el('fldUrl').focus(); return; }
         patch.url = url;
       }
+      selfRefreshUntil = Date.now() + 1000;
       await chrome.bookmarks.update(modalState.id, patch);
     }
   } catch (err) {
+    selfRefreshUntil = 0;
     // 写入失败（例如权限被拒、目标已被删掉）：留在弹窗里，给出提示而不是静默
     showToast('保存失败：' + ((err && err.message) || err), { type: 'error' });
     return;
@@ -1375,7 +1387,7 @@ function makeToolItem(url, name) {
   label.className = 'tool-name';
   label.textContent = name;
   card.append(tile, label);
-  card.addEventListener('click', e => { e.preventDefault(); window.open(url, '_blank'); });
+  card.addEventListener('click', e => { e.preventDefault(); window.open(url, '_blank', 'noopener'); });
   return card;
 }
 
@@ -1692,6 +1704,7 @@ function setupPageNav() {
     lock = true;
     window.__isJumping = true;
     const htmlEl = document.documentElement;
+    htmlEl.classList.add('js-jump');   // 动画期间临时关闭 CSS scroll-snap，避免抢滚动位置
     const startY = window.scrollY;
     const endY = target.offsetTop;
     const t0 = performance.now();
@@ -1704,6 +1717,7 @@ function setupPageNav() {
         requestAnimationFrame(step);
       } else {
         window.scrollTo(0, target.offsetTop);  // 最终帧用最新测量值，落点绝对精确
+        htmlEl.classList.remove('js-jump');
         htmlEl.style.overflowAnchor = '';
         lock = false;
         window.__isJumping = false;
@@ -1740,7 +1754,7 @@ function bindSearch(input) {
       const q = input.value.trim();
       if (!q) return;
       const parsed = parseSearchQuery(q);
-      window.open(parsed.openUrl || searchHref(parsed.keyword || parsed.text, parsed.engine), '_blank');
+      window.open(parsed.openUrl || searchHref(parsed.keyword || parsed.text, parsed.engine), '_blank', 'noopener');
       return;
     }
     if (e.key === 'Escape') {
@@ -1850,6 +1864,11 @@ function bindEvents() {
   const schedule = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
+      if (selfRefreshUntil) {
+        const skip = Date.now() <= selfRefreshUntil;
+        selfRefreshUntil = 0;
+        if (skip) return;   // 本次保存已由 saveModal 自行重绘过，不再重复刷新
+      }
       // 先取一次最新树，再让各面板基于同一份数据重绘，避免面板拿到旧树
       loadTree(true).then(() => {
         renderTree(false);

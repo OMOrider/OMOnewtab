@@ -122,6 +122,7 @@ const tree = [{
 
 const noop = () => { };
 const opened = [];
+const openArgs = [];          // 记录每次 window.open 的完整参数（验证 noopener）
 let treeCalls = 0;
 const pendingTimers = new Map();   // 可控定时器：不立即执行，避免 Toast 一出现就被自动关闭
 let timerSeq = 0;
@@ -165,7 +166,7 @@ const chrome = {
 const sandbox = {
   document, chrome, MouseEvent,
   window: {
-    open: (u) => { opened.push(u); },
+    open: (u, target, features) => { opened.push(u); openArgs.push([u, target, features]); },
     addEventListener: (t, fn, opts) => { (windowListeners[t] ||= []).push({ fn, opts }); },
     scrollTo: () => { scrollToCalls++; },
     innerWidth: 1400, innerHeight: 900, location: { href: '' }
@@ -189,7 +190,7 @@ const sandbox = {
 vm.createContext(sandbox);
 vm.runInContext(code + `
 ;globalThis.__t = {
-  BUILD, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid,
+  BUILD, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks,
   enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel,
   renderTree, isRootId, sortFlatItems, setSortMode, updateClock,
   barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode,
@@ -778,6 +779,28 @@ openerRow.focus();
 t.showMenu(10, 10, [{ label: '打开', action: () => {} }], openerRow);
 pressEsc();
 check('Esc 关闭菜单并把焦点还给打开它的行', ctxMenuEl.classList.contains('hidden') && document.activeElement === openerRow);
+
+// —— P2 小项：noopener、countBookmarks 记忆化、保存后不重复重绘、scroll-snap 兜底 ——
+const openCallsInCode = code.match(/window\.open\(/g) || [];
+const openWithNoopener = code.match(/window\.open\([^\n]*'noopener'\)/g) || [];
+check('代码中所有 window.open 都带 noopener', openCallsInCode.length >= 5 && openWithNoopener.length === openCallsInCode.length, openCallsInCode.length + '/' + openWithNoopener.length);
+check('实际打开链接的调用都传了 noopener 特性', openArgs.length > 0 && openArgs.every(a => a[2] === 'noopener'), JSON.stringify(openArgs.slice(-2)));
+const memoTree = { id: 'm1', children: [
+  { id: 'm2', url: 'https://x.example' },
+  { id: 'm3', children: [
+    { id: 'm4', url: 'https://y.example' },
+    { id: 'm5', children: [{ id: 'm6', url: 'https://z.example' }] }
+  ] }
+] };
+check('countBookmarks 统计正确', t.countBookmarks(memoTree) === 3, String(t.countBookmarks(memoTree)));
+memoTree.children[1].children.push({ id: 'm7', url: 'https://w.example' });
+check('countBookmarks 记忆化：同一节点对象只统计一次', t.countBookmarks(memoTree) === 3, String(t.countBookmarks(memoTree)));
+check('保存后忽略自身触发的自动刷新（防重复重绘）',
+  /selfRefreshUntil = Date\.now\(\) \+ 1000/.test(code)
+  && /if \(selfRefreshUntil\) \{[\s\S]*?if \(skip\) return;/.test(code));
+check('CSS scroll-snap 兜底只在宽屏启用，动画期间关闭',
+  /@media \(min-width: 881px\) \{[\s\S]*?html \{ scroll-snap-type: y proximity; \}[\s\S]*?html\.js-jump \{ scroll-snap-type: none; \}[\s\S]*?\.page \{ scroll-snap-align: start; \}/.test(css));
+check('动画翻页期间加 js-jump、结束移除', /classList\.add\('js-jump'\)/.test(code) && /classList\.remove\('js-jump'\)/.test(code));
 
 console.log(fail.length ? '\n失败: ' + fail.join(', ') : '\n全部通过');
 process.exit(fail.length ? 1 : 0);

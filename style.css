@@ -676,6 +676,16 @@ html {
 
 html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 
+/* 宽屏纯翻页：CSS scroll-snap 作为原生滚动（键盘翻页/滚动条/触摸滑动）的兜底吸附；
+ * JS 的「停止后吸回页顶」仍保留，不支持 scroll-snap 的浏览器照常工作。
+ * 动画翻页期间 html.js-jump 临时关闭 snap，避免与 650ms 缓动抢滚动位置；
+ * 窄屏（≤880px）是长页面原生滚动，不能吸附。 */
+@media (min-width: 881px) {
+  html { scroll-snap-type: y proximity; }
+  html.js-jump { scroll-snap-type: none; }
+  .page { scroll-snap-align: start; }
+}
+
 .page {
   min-height: 100vh;
   display: flex;
