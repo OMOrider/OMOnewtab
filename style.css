@@ -257,15 +257,15 @@ body {
 /* ===== 收藏列表 ===== */
 .bm-list { min-height: 60px; }
 
-/* 私人页收藏列表：独立滚动容器（页内滚动，滚到头才翻页） */
+/* 收藏页收藏列表：独立滚动容器（页内滚动，滚到头才翻页） */
 /* 58px = 列表上方标题栏（上下外边距 + 按钮高度），减去后列表恰好占满剩余视口 */
-.page-private .bm-list {
+.page-favs .bm-list {
   max-height: calc(100vh - var(--pad-y) * 2 - 58px);
   overflow-y: auto;
   scrollbar-width: none;
   padding-right: 2px;
 }
-.page-private .bm-list::-webkit-scrollbar { display: none; }
+.page-favs .bm-list::-webkit-scrollbar { display: none; }
 
 .bm-section {
   margin-bottom: 12px;
@@ -758,7 +758,7 @@ body {
 
 .toast-action:hover { background: rgba(255, 255, 255, 0.3); }
 
-/* ===== 三页布局（首页 / 工作页 / 私人页，上下翻页） ===== */
+/* ===== 四页布局（首页 / 工作页 / 收藏页 / 私人页，上下翻页） ===== */
 html {
   scrollbar-width: none;          /* Firefox 隐藏滚动条 */
 }
@@ -878,16 +878,29 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 }
 .page-home #workTools::-webkit-scrollbar-thumb:hover { background: rgba(24, 95, 165, 0.45); }
 
-/* 私人页：通栏布局，工具B 贴左、工具C 贴右，收藏夹在中间轨道居中 */
+/* 收藏页（第三页）：专门管理收藏夹，单栏居中 */
+.page-favs { align-items: flex-start; }
+.page-favs .page-inner {
+  max-width: none;
+  padding: var(--pad-y) clamp(16px, 3vw, 28px);   /* 左右对称留白 */
+}
+.page-favs .cols { grid-template-columns: minmax(0, 760px); justify-content: center; }
+.page-favs .col-main {
+  max-width: 760px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* 私人页（第四页）：工具B / 工具C 两栏居中对称（收藏夹已移到收藏页） */
+.page-private { align-items: flex-start; }
 .page-private .page-inner {
   max-width: none;
   padding: var(--pad-y) clamp(16px, 3vw, 28px);   /* 左右对称留白 */
 }
-.page-private .cols { grid-template-columns: var(--side-w) minmax(0, 1fr) var(--side-w); }   /* 左右对称，中间轨道居中 */
-.page-private .col-main {
-  max-width: 760px;
-  margin: 0 auto;           /* 收藏夹列表在中间轨道内居中 */
-  width: 100%;
+.page-private .cols {
+  grid-template-columns: repeat(2, var(--side-w));
+  justify-content: center;
+  gap: clamp(48px, 12vw, 180px);
 }
 
 /* 左右侧栏容器：左栏工具B、右栏工具C（各一块，占满栏高、各自独立滚动） */
@@ -918,8 +931,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 .page-private .col-right .side-block::-webkit-scrollbar { display: none; }
 
 
-.page-home { align-items: flex-start; }   /* 顶部对齐：内容固定，不随 flex 居中移动 */
-.page-private { align-items: flex-start; }
+.page-home, .page-favs, .page-private { align-items: flex-start; }   /* 顶部对齐：内容固定，不随 flex 居中移动 */
 
 /* 三区布局：左右预留（右侧为面板弹出区），中间内容居中且占比最大 */
 .cols {
@@ -930,7 +942,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 }
 
 .col-main { min-width: 0; text-align: center; }
-.page-private .col-main { text-align: left; }   /* 收藏夹列表保持左对齐 */
+.page-favs .col-main { text-align: left; }   /* 收藏夹列表保持左对齐 */
 
 /* 搜索框锚点：工作页顶部的等高占位（搜索框只属于工作页，私人页没有） */
 .search-anchor {
@@ -942,9 +954,8 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 
 .search-anchor .search-wrap { margin: 0; }
 
-/* 私人页：收藏夹标题栏与左右侧栏的表头用同一套盒模型（12px 上内边距、顶对齐），
- * 三栏首行（工具B / 收藏夹 / 工具C）的上缘因此落在同一条线上 */
-.page-private .list-head {
+/* 收藏页：收藏夹标题栏与侧栏表头沿用同一套盒模型（12px 上内边距、顶对齐） */
+.page-favs .list-head {
   align-items: flex-start;
   margin-top: 0;
   padding-top: 12px;
@@ -1034,37 +1045,16 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 }
 
 /* ===== 响应式：窄屏 ===== */
-/* 1200px 以下：首页两侧空列折叠、让内容占满；私人页的右栏（工具C）移到列表下方 */
+/* 1200px 以下：首页两侧空列折叠、让内容占满 */
 @media (max-width: 1200px) {
   .page-home .cols { grid-template-columns: minmax(0, 1fr); }
-  .page-private .cols {
-    grid-template-columns: var(--side-w) minmax(0, 1fr);
-    grid-template-areas: "left main" "right right";
-  }
-  .page-private .col-left { grid-area: left; }
-  .page-private .col-main { grid-area: main; }
-  .page-private .col-right {
-    grid-area: right;
-    position: static;
-    height: auto;
-    max-height: none;
-    overflow: visible;
-    margin-top: 10px;
-  }
-  .page-private .col-right .side-block {
-    flex: none;
-    max-height: none;
-    overflow: visible;
-  }
-  .page-private .col-right .tool-head { position: static; }
-  .page-private .col-right .tool-list { max-width: none; }
 }
 
-/* 880px 以下：单栏堆叠，工具B 置顶、工具C 在列表下方 */
+/* 880px 以下：单栏堆叠，私人页工具B / 工具C 上下排列；收藏列表改原生文档滚动 */
 @media (max-width: 880px) {
   .page-private .cols {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "left" "main" "right";
+    grid-template-columns: minmax(0, 320px);
+    justify-content: center;
     gap: 14px;
   }
   .page-private .col-left,
@@ -1072,12 +1062,10 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
     position: static;
     height: auto;
     overflow: visible;
-    flex-direction: row;
-    gap: 14px;
   }
   .page-private .col-left .side-block,
   .page-private .col-right .side-block {
-    flex: 1 1 0;
+    flex: none;
     max-height: none;
     overflow: visible;
     -webkit-mask-image: none;
@@ -1086,7 +1074,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   /* 窄屏（≤880px）改回原生文档滚动：
    * 收藏列表不再限制高度、也不再自己滚动，整页交给浏览器滚动；
    * 同时恢复滚动条，避免长页面看不出滚动位置。 */
-  .page-private .bm-list { max-height: none; overflow-y: visible; }
+  .page-favs .bm-list { max-height: none; overflow-y: visible; }
   html { scrollbar-width: thin; scrollbar-color: rgba(24, 95, 165, 0.28) transparent; }
   html::-webkit-scrollbar { display: block; width: 8px; }
   html::-webkit-scrollbar-track { background: transparent; }
@@ -1096,7 +1084,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   }
   html::-webkit-scrollbar-thumb:hover { background: rgba(24, 95, 165, 0.45); }
   .page-home .col-main,
-  .page-private .col-main { max-width: none; }
+  .page-favs .col-main { max-width: none; }
 }
 
 /* 工作工具（列表形式：小图标 + 名称，与收藏夹风格一致） */

@@ -207,11 +207,11 @@ const all = t.allBookmarks().map(b => b.title);
 check('移动设备书签被排除', !all.includes('M'), JSON.stringify(all));
 check('可见书签数 = 2', all.length === 2, String(all.length));
 check('rootChildren 排除 id 3', t.rootChildren().every(c => c.id !== '3'));
-check('三页结构：PAGES = 首页 / 工作页 / 私人页', JSON.stringify(t.PAGES) === JSON.stringify(['pageHome', 'pageWork', 'pagePrivate']));
+check('四页结构：PAGES = 首页 / 工作页 / 收藏页 / 私人页', JSON.stringify(t.PAGES) === JSON.stringify(['pageHome', 'pageWork', 'pageFavs', 'pagePrivate']));
 check('启动时自动聚焦搜索框（此刻首页承载时钟/搜索栏）', document.activeElement === document.getElementById('search'));
 check('搜索框带 autofocus 属性', /<input id="search"[^>]*autofocus/.test(html));
-check('首页 / 工作页 / 私人页三节依次排列',
-  /<section id="pageHome"[^>]*class="page page-home"[^>]*aria-label="首页"[\s\S]*?<section id="pageWork"[^>]*class="page page-work"[^>]*aria-label="工作页"[\s\S]*?<section id="pagePrivate"[^>]*class="page page-private"[^>]*aria-label="私人页"/.test(html));
+check('首页 / 工作页 / 收藏页 / 私人页四节依次排列',
+  /<section id="pageHome"[^>]*class="page page-home"[^>]*aria-label="首页"[\s\S]*?<section id="pageWork"[^>]*class="page page-work"[^>]*aria-label="工作页"[\s\S]*?<section id="pageFavs"[^>]*class="page page-favs"[^>]*aria-label="收藏页"[\s\S]*?<section id="pagePrivate"[^>]*class="page page-private"[^>]*aria-label="私人页"/.test(html));
 {
   const homeStart = html.indexOf('id="pageHome"');
   const workStart = html.indexOf('id="pageWork"');
@@ -220,7 +220,7 @@ check('首页 / 工作页 / 私人页三节依次排列',
     && ['id="clock"', 'id="search"', 'id="workTools"'].every(id => { const i = html.indexOf(id); return i > homeStart && i < workStart; }));
   const navIdx = html.indexOf('id="pageNav"');
   const gearIdx = html.indexOf('id="workSettings"');
-  check('设置齿轮在三个页面之外：首页 / 工作页 / 私人页共用同一个固定入口',
+  check('设置齿轮在四个页面之外：每一页共用同一个固定入口',
     gearIdx > navIdx && gearIdx < html.indexOf('id="ctxMenu"'));
 }
 check('工作页（第二页）是占位样式居中且不溢出',
@@ -388,12 +388,12 @@ check('#workTools 在 flex 列里可收缩',
 check('#workTools 有可见滚动条样式', /#workTools::-webkit-scrollbar\s*\{\s*width:\s*6px/.test(css));
 check('工具列表滚到头不翻页', /scrollable\.closest\('#workTools'\)/.test(code));
 
-// —— 搜索栏只在工作页（1.0.9 起私人页没有）——
-check('私人页没有搜索框占位', !/id="anchorPrivate"/.test(html));
+// —— 搜索栏只在首页（收藏页、私人页没有）——
+check('收藏页与私人页没有搜索框占位', !/id="anchorFavs"|id="anchorPrivate"/.test(html));
 check('工作页仍有搜索框', /id="searchWrap"/.test(html));
 check('代码不再搬运搜索框', !/syncSearchAnchor|syncSearchToCurrentPage/.test(code));
-check('私人页标题栏顶对齐（12px 上内边距）',
-  /\.page-private \.list-head\s*\{[^}]*padding-top:\s*12px/.test(css));
+check('收藏页标题栏顶对齐（12px 上内边距）',
+  /\.page-favs \.list-head\s*\{[^}]*padding-top:\s*12px/.test(css));
 
 // —— 工具文件夹：名字优先、位置兜底（TOOL_SOURCE = 'auto'）——
 const toolTree = [{ id: '0', title: '', children: [
@@ -420,21 +420,31 @@ check('设置默认值：必应 / 在线图标关闭 / auto，不再含最近添
   && !('recentDays' in t.settings) && !('recentDays' in t.SETTINGS_DEFAULTS),
   JSON.stringify(t.settings));
 {
+  const favStart = html.indexOf('id="pageFavs"');
+  const fav = html.slice(favStart, html.indexOf('</section>', favStart));
   const priStart = html.indexOf('id="pagePrivate"');
   const pri = html.slice(priStart, html.indexOf('</section>', priStart));
   const right = pri.slice(pri.indexOf('class="col col-right"'));
-  check('私人页左栏工具B、右栏工具C，最近添加栏已移除',
+  check('收藏页（第三页）承载收藏夹管理栏',
+    /class="col col-main"[\s\S]*?id="bookmarkList"[\s\S]*?id="emptyHint"/.test(fav)
+    && ['btnNew', 'btnView', 'multiBar', 'sortSel'].every(id => fav.includes('id="' + id + '"'))
+    && !/id="privateTools"|id="privateToolsC"/.test(fav));
+  check('私人页（第四页）左栏工具B、右栏工具C，收藏夹与最近添加栏已不在私人页',
     /id="privateToolsTitle"/.test(pri) && /id="privateToolsCTitle"[\s\S]*?id="privateToolsC"/.test(right)
+    && !/id="bookmarkList"|id="multiBar"|id="btnNew"/.test(pri)
     && !/rightRecent|最近添加/.test(html) && !/renderRightPanel|renderRecent|recentDays/.test(code));
   check('私人页左右栏各有独立滚动区块，右栏工具C纳入滚轮捕获范围',
     /\.page-private \.col-left \.side-block,\s*\.page-private \.col-right \.side-block\s*\{[^}]*overflow-y:\s*auto/.test(css)
-    && /\.page-private \.col-right \.side-block, \.page-private \.bm-list, \.page-private \.col-right'/.test(code));
+    && /\.page-private \.col-right \.side-block, \.page-favs \.bm-list, \.page-private \.col-right'/.test(code));
+  check('收藏页单栏居中 + 收藏列表独立滚动',
+    /\.page-favs \.cols\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*760px\)/.test(css)
+    && /\.page-favs \.bm-list\s*\{[^}]*max-height:\s*calc\(100vh/.test(css));
 }
 
 // —— 窄屏（≤880px）走原生滚动：不拦滚轮、不吸附页顶、圆点只做锚点滚动 ——
 check('窄屏断点与 CSS 一致', /matchMedia\('\(max-width: 880px\)'\)/.test(code));
 check('窄屏断点里收藏列表改原生滚动',
-  /@media \(max-width: 880px\)[\s\S]*?\.page-private \.bm-list\s*\{[^}]*overflow-y:\s*visible/.test(css));
+  /@media \(max-width: 880px\)[\s\S]*?\.page-favs \.bm-list\s*\{[^}]*overflow-y:\s*visible/.test(css));
 check('窄屏断点里恢复滚动条',
   /@media \(max-width: 880px\)[\s\S]*?html::-webkit-scrollbar\s*\{[^}]*display:\s*block/.test(css));
 const wheelListeners = windowListeners.wheel || [];
@@ -912,11 +922,12 @@ check('收起文件夹后仍只有一个停靠点', tabStops().length === 1, JSO
 // —— 弹窗/菜单无障碍：角色语义、焦点陷阱、焦点归还、圆点热区 ——
 check('弹窗声明为模态对话框', /<div class="modal"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="modalTitle"/.test(html));
 check('右键菜单声明 menu 语义', /id="ctxMenu"[^>]*role="menu"/.test(html));
-check('三页翻页圆点带 aria-label 与 aria-current（首页默认高亮）',
+check('四页翻页圆点带 aria-label 与 aria-current（首页默认高亮）',
   /data-target="pageHome"[^>]*class="active"[^>]*aria-label="首页"[^>]*aria-current="page"/.test(html)
   && /data-target="pageWork"[^>]*aria-label="工作页"/.test(html)
+  && /data-target="pageFavs"[^>]*aria-label="收藏页"/.test(html)
   && /data-target="pagePrivate"[^>]*aria-label="私人页"/.test(html));
-check('右键新建文件夹只在私人页生效', /closest\('#pagePrivate'\)\) return;/.test(code));
+check('右键新建文件夹只在收藏页生效', /closest\('#pageFavs'\)\) return;/.test(code));
 check('纯图标/图标下拉补齐 aria-label', /id="searchClear"[^>]*aria-label="清空搜索"/.test(html) && /id="sortSel"[^>]*aria-label="排序方式"/.test(html));
 check('圆点热区 24px、视觉圆点仍 7px',
   /\.page-dots button\s*\{[^}]*width:\s*24px[^}]*height:\s*24px/.test(css)

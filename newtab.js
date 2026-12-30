@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-26';
+const BUILD = '20261230-27';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINES, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -1230,11 +1230,11 @@ function renderPrivateFolderC() {
   items.forEach(c => box.appendChild(makeSyncCard(c)));
 }
 
-/* ---------- 三页结构：首页 / 工作页 / 私人页 ---------- */
-const PAGES = ['pageHome', 'pageWork', 'pagePrivate'];
+/* ---------- 四页结构：首页 / 工作页 / 收藏页 / 私人页 ---------- */
+const PAGES = ['pageHome', 'pageWork', 'pageFavs', 'pagePrivate'];
 
-/* 布局模式：宽屏（>880px）= 纯翻页模式，三页都能装进视口、只有页内容器自己滚；
- * 窄屏（≤880px）= 原生文档滚动（style.css 里三栏堆叠、收藏列表不再限高）。
+/* 布局模式：宽屏（>880px）= 纯翻页模式，四页都能装进视口、只有页内容器自己滚；
+ * 窄屏（≤880px）= 原生文档滚动（style.css 里单栏堆叠、收藏列表不再限高）。
  * 窄屏下绝不能再拦截滚轮或把滚动吸回页顶，否则长页面的下半部分根本滚不到。
  * 断点必须与 style.css 的 @media (max-width: 880px) 保持一致。 */
 const narrowMq = matchMedia('(max-width: 880px)');
@@ -1305,7 +1305,7 @@ function setupPageNav() {
   // （关键：不 preventDefault 时浏览器会把滚动「链式传导」到页面，绕过所有 JS 逻辑）
   window.addEventListener('wheel', e => {
     if (isNarrowMode()) return;   // 窄屏：不拦截，交给浏览器原生滚动
-    const side = /** @type {Element} */ (e.target).closest('.page-private .col-left .side-block, .page-private .col-right .side-block, .page-private .bm-list, .page-private .col-right');
+    const side = /** @type {Element} */ (e.target).closest('.page-private .col-left .side-block, .page-private .col-right .side-block, .page-favs .bm-list, .page-private .col-right');
     if (!side) return;
     e.stopImmediatePropagation();
     if (lock) { e.preventDefault(); return; }   // 翻页动画中：内部容器也不滚（否则落地时列表已被误滚）
@@ -1335,7 +1335,7 @@ function setupPageNav() {
     return null;
   }
 
-  // 纯翻页模式：滚轮只做整页翻转（页面永远停在三页之一）
+  // 纯翻页模式：滚轮只做整页翻转（页面永远停在四页之一）
   let lock = false;
   // 窄屏 ↔ 宽屏切换：切回宽屏时把停在页中间的滚动吸回最近页顶（窄屏下不做吸附）
   const onNarrowChange = () => {
@@ -1381,7 +1381,7 @@ function setupPageNav() {
       if (canUp || canDown) { return; }
       // 滚到头就停住：列表内部的滚动不该顺带把整页翻走（工作页工具列表同理）
       if (scrollable.closest('.page-private .col-left') ||
-          scrollable.closest('.page-private .bm-list') ||
+          scrollable.closest('.page-favs .bm-list') ||
           scrollable.closest('.page-private .col-right') ||
           scrollable.closest('#workTools')) {
         e.preventDefault();   // 禁止滚动链
@@ -1569,10 +1569,10 @@ function bindEvents() {
     items[next].focus();
   });
 
-  // 空白处右键 → 新建文件夹（仅私人页收藏区；首页/工作页不拦截右键，保持浏览器默认菜单）
+  // 空白处右键 → 新建文件夹（仅收藏页；其他页不拦截右键，保持浏览器默认菜单）
   document.addEventListener('contextmenu', e => {
     const ctxTarget = /** @type {Element} */ (e.target);
-    if (!ctxTarget.closest('#pagePrivate')) return;   // 只有私人页有自定义右键
+    if (!ctxTarget.closest('#pageFavs')) return;   // 只有收藏页有自定义右键
     // 输入控件保留浏览器原生菜单，否则搜索框里右键出不来「粘贴」
     if (/** @type {Element} */ (e.target).closest('input, textarea, select, [contenteditable="true"]')) return;
     e.preventDefault();

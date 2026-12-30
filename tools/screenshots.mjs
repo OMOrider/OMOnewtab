@@ -1,4 +1,4 @@
-// 重新生成 README 界面截图（docs/01-home.png ~ 04-new-folder.png）。
+// 重新生成 README 界面截图（docs/01-home.png、02-favs.png、03-private.png、04-multi-select.png、05-new-folder.png）。
 // 用法：node tools/screenshots.mjs   （需要 Node 18+ 与本机 Edge/Chrome；可用 BROWSER_PATH 指定浏览器）
 // 用演示数据（demo fixture，不含任何真实用户书签）在无头浏览器里渲染真实扩展页面并截图。
 import fs from 'node:fs';
@@ -207,25 +207,33 @@ try {
   await sleep(1500);
   for (let i = 0; i < 40; i++) { if (await ev(`!!document.querySelector('#bookmarkList .bm-row')`)) break; await sleep(150); }
   await sleep(3500);   // 等待真实 favicon 从 CDN 加载/降级完成
-  // 首页承载时钟 / 搜索栏 / 工作工具，打开即在第一页
+  // 第一页：首页承载时钟 / 搜索栏 / 工作工具，打开即在第一页
   await shot('01-home.png', 1440, 900);
 
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  // 第三页：收藏页（收藏夹管理栏）
+  await ev(`document.querySelector('#pageNav button[data-target="pageFavs"]').click()`);
+  await sleep(1400);
+  await shot('02-favs.png', 1440, 1000);
+
+  // 第四页：私人页（工具B / 工具C）
   await ev(`document.querySelector('#pageNav button[data-target="pagePrivate"]').click()`);
   await sleep(1400);
-  await shot('02-private.png', 1440, 1000);
+  await shot('03-private.png', 1440, 1000);
 
-  // 多选：Ctrl+点击「知乎」进入多选，再 Ctrl+点击「微博」选中两项
+  // 回到收藏页，多选：Ctrl+点击「知乎」进入多选，再 Ctrl+点击「微博」选中两项
+  await ev(`document.querySelector('#pageNav button[data-target="pageFavs"]').click()`);
+  await sleep(1400);
   await clickRow('知乎', 2);
   await clickRow('微博', 2);
-  await shot('03-multi-select.png', 1440, 1000);
+  await shot('04-multi-select.png', 1440, 1000);
 
   // 退出多选，打开新建文件夹弹窗
   await ev(`document.getElementById('multiExit').click()`);
   await sleep(300);
   await ev(`document.getElementById('btnNew').click()`);
   await sleep(500);
-  await shot('04-new-folder.png', 1440, 1000);
+  await shot('05-new-folder.png', 1440, 1000);
 } catch (e) {
   console.error('截图失败：' + (e && e.stack || e));
   process.exitCode = 1;

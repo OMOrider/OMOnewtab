@@ -284,7 +284,7 @@ try {
   })`));
   check('页面模块正常启动且构建标记正确', /OMOnewtab \d{8}-\d+/.test(boot.build || ''), boot.build);
   check('收藏夹按分组渲染，移动设备书签被排除', boot.rows >= 3 && boot.sections >= 2 && !boot.rowTitles.includes('M'), JSON.stringify({ rows: boot.rows, sections: boot.sections }));
-  check('三页结构：首页 → 工作页 → 私人页，底部圆点同名并默认高亮首页', boot.pages.join(',') === 'pageHome,pageWork,pagePrivate' && boot.nav.join(',') === '首页,工作页,私人页' && boot.activeDot === '首页', JSON.stringify({ pages: boot.pages, nav: boot.nav, activeDot: boot.activeDot }));
+  check('四页结构：首页 → 工作页 → 收藏页 → 私人页，底部圆点同名并默认高亮首页', boot.pages.join(',') === 'pageHome,pageWork,pageFavs,pagePrivate' && boot.nav.join(',') === '首页,工作页,收藏页,私人页' && boot.activeDot === '首页', JSON.stringify({ pages: boot.pages, nav: boot.nav, activeDot: boot.activeDot }));
   check('启动停留在首页且自动聚焦搜索框', boot.scrollY === 0 && boot.focused === 'search', JSON.stringify({ scrollY: boot.scrollY, focused: boot.focused }));
   check('roving tabindex：整张收藏列表只有一个 Tab 停靠点', boot.activeStop === 1, String(boot.activeStop));
 
@@ -400,6 +400,27 @@ try {
   check('工作页点齿轮也能打开设置弹窗', await ev(`!document.getElementById('settingsMask').classList.contains('hidden')`) === true);
   await key('Escape');
   await sleep(150);
+
+  /* ---- 第三页「收藏页」：收藏夹管理栏搬到这里，只显示收藏夹（无工具侧栏） ---- */
+  await ev(`document.querySelector('#pageNav button[data-target="pageFavs"]').click()`);
+  await sleep(900);
+  const onFavs = JSON.parse(await ev(`(() => { const p = document.getElementById('pageFavs'); const list = document.getElementById('bookmarkList'); const pr = p.getBoundingClientRect(); const lr = list.getBoundingClientRect(); const main = p.querySelector('.col-main'); const mr = main.getBoundingClientRect(); return JSON.stringify({ y: window.scrollY, favsTop: p.offsetTop, activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0], hasList: p.contains(list), title: p.querySelector('.list-title').textContent, tools: p.querySelectorAll('.tool-list').length, listVisible: lr.height > 0, mainInView: mr.left >= 0 && mr.right <= window.innerWidth, mainWidth: Math.round(mr.width) }); })()`));
+  check('第三页收藏页承载收藏夹管理栏，居中单栏、无工具侧栏', Math.abs(onFavs.y - onFavs.favsTop) <= 2 && onFavs.activeDot === '收藏页' && onFavs.hasList && onFavs.title === '收藏夹' && onFavs.tools === 0 && onFavs.listVisible && onFavs.mainInView && onFavs.mainWidth <= 760, JSON.stringify(onFavs));
+  const gearOnFavs = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const cs = getComputedStyle(b); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return JSON.stringify({ visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0, position: cs.position, top: Math.round(r.top), rightGap: Math.round(window.innerWidth - r.right), onTop: hit === b || b.contains(hit) }); })()`));
+  check('收藏页上设置齿轮仍固定右上角且可点击', gearOnFavs.visible && gearOnFavs.position === 'fixed' && gearOnFavs.top <= 40 && gearOnFavs.rightGap >= 0 && gearOnFavs.rightGap <= 40 && gearOnFavs.onTop, JSON.stringify(gearOnFavs));
+  await ev(`document.getElementById('workSettings').focus(); document.getElementById('workSettings').click()`);
+  await sleep(200);
+  check('收藏页点齿轮也能打开设置弹窗', await ev(`!document.getElementById('settingsMask').classList.contains('hidden')`) === true);
+  await key('Escape');
+  await sleep(150);
+  // 收藏列表里滚滚轮：列表自己滚（或滚到头停住），不翻页
+  {
+    const lr = JSON.parse(await ev(`(() => { const r = document.getElementById('bookmarkList').getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + Math.min(120, r.height / 2) }); })()`));
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: lr.x, y: lr.y, deltaX: 0, deltaY: 400, modifiers: 0 });
+    await sleep(700);
+    const afterWheel = JSON.parse(await ev(`JSON.stringify({ y: window.scrollY, favsTop: document.getElementById('pageFavs').offsetTop, jumping: document.documentElement.classList.contains('js-jump'), activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0] })`));
+    check('收藏页列表内滚轮不翻页', Math.abs(afterWheel.y - afterWheel.favsTop) <= 2 && !afterWheel.jumping && afterWheel.activeDot === '收藏页', JSON.stringify(afterWheel));
+  }
 
   /* ---- roving 键盘导航 ---- */
   const nav = await ev(`(() => {
@@ -545,6 +566,16 @@ try {
   await sleep(850);
   let after = JSON.parse(await ev(`JSON.stringify({ jumping: document.documentElement.classList.contains('js-jump'), type: getComputedStyle(document.documentElement).scrollSnapType, y: window.scrollY, target: document.getElementById('pagePrivate').offsetTop })`));
   check('动画结束恢复 snap 并准确落到私人页', !after.jumping && (after.type === 'y' || after.type === 'y proximity') && Math.abs(after.y - after.target) <= 2, JSON.stringify(after));
+  const privInfo = JSON.parse(await ev(`(() => { const p = document.getElementById('pagePrivate'); const b = document.getElementById('privateTools').closest('.side-block').getBoundingClientRect(); const c = document.getElementById('privateToolsC').closest('.side-block').getBoundingClientRect(); return JSON.stringify({ hasBookmarkList: !!p.querySelector('#bookmarkList'), tools: [...p.querySelectorAll('.tool-list')].map(e => e.id), bLeft: Math.round(b.left), cLeft: Math.round(c.left), bVisible: b.width > 0 && b.height > 0, cVisible: c.width > 0 && c.height > 0 }); })()`));
+  check('第四页私人页只保留工具B / 工具C 两栏，收藏夹已移到收藏页', privInfo.hasBookmarkList === false && privInfo.tools.join(',') === 'privateTools,privateToolsC' && privInfo.bVisible && privInfo.cVisible && privInfo.cLeft > privInfo.bLeft, JSON.stringify(privInfo));
+  {
+    const cr = JSON.parse(await ev(`(() => { const r = document.getElementById('privateToolsC').closest('.side-block').getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + Math.min(100, r.height / 2) }); })()`));
+    const beforeColWheel = await ev(`window.scrollY`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cr.x, y: cr.y, deltaX: 0, deltaY: 300, modifiers: 0 });
+    await sleep(700);
+    const afterColWheel = JSON.parse(await ev(`JSON.stringify({ y: window.scrollY, activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0] })`));
+    check('私人页右栏（工具C）内滚轮不翻页', Math.abs(afterColWheel.y - beforeColWheel) <= 2 && afterColWheel.activeDot === '私人页', JSON.stringify({ beforeColWheel, after: afterColWheel }));
+  }
   const gearOnPrivate = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const cs = getComputedStyle(b); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return JSON.stringify({ visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0, position: cs.position, top: Math.round(r.top), rightGap: Math.round(window.innerWidth - r.right), onTop: hit === b || b.contains(hit) }); })()`));
   check('私人页上设置齿轮仍固定右上角且可点击', gearOnPrivate.visible && gearOnPrivate.position === 'fixed' && gearOnPrivate.top <= 40 && gearOnPrivate.rightGap >= 0 && gearOnPrivate.rightGap <= 40 && gearOnPrivate.onTop, JSON.stringify(gearOnPrivate));
   await ev(`document.getElementById('workSettings').focus(); document.getElementById('workSettings').click()`);
