@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-19';
+const BUILD = '20261230-20';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINES, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -1361,6 +1361,16 @@ function setupPageNav() {
   if (narrowMq.addEventListener) narrowMq.addEventListener('change', onNarrowChange);
   else if (narrowMq.addListener) narrowMq.addListener(onNarrowChange);
   window.addEventListener('wheel', e => {
+    // 弹窗（设置弹窗 / 编辑弹窗）打开时：滚轮只作用于弹窗自身，绝不翻页，也不把滚动链传给背后页面
+    if (!el('settingsMask').classList.contains('hidden') || !el('modalMask').classList.contains('hidden')) {
+      const t = /** @type {Element} */ (e.target);
+      const box = t && typeof t.closest === 'function' ? t.closest('.modal') : null;
+      if (!box) { e.preventDefault(); return; }             // 滚在遮罩空白处：不翻页、不滚背景
+      const canUp = box.scrollTop > 0 && e.deltaY < 0;
+      const canDown = box.scrollTop < box.scrollHeight - box.clientHeight - 1 && e.deltaY > 0;
+      if (!canUp && !canDown) e.preventDefault();            // 弹窗自身滚到头：禁止滚动链
+      return;
+    }
     if (isNarrowMode()) return;   // 窄屏：纯翻页关闭，浏览器原生滚动
     if (lock) {
       // 锁定期（翻页动画中）：全部取消默认行为——页面不滚、内部容器也不滚，

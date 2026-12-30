@@ -352,6 +352,31 @@ try {
   await sleep(150);
   check('焦点陷阱测试后 Esc 正常关闭弹窗', await ev(`document.getElementById('settingsMask').classList.contains('hidden')`) === true);
 
+  // 滚轮在设置弹窗内：只滚弹窗自身，绝不翻页、不滚动背后页面
+  await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 600, deviceScaleFactor: 1, mobile: false });
+  await sleep(200);
+  await ev(`document.getElementById('workSettings').click()`);
+  await sleep(250);
+  const modalWheelInfo = JSON.parse(await ev(`JSON.stringify((() => { const m = document.querySelector('#settingsMask .modal'); const r = m.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), scrollable: m.scrollHeight > m.clientHeight + 4, scrollTop: m.scrollTop, pageY: window.scrollY }; })())`));
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: modalWheelInfo.x, y: modalWheelInfo.y, deltaX: 0, deltaY: 200, modifiers: 0 });
+  await sleep(450);
+  const afterModalWheel = JSON.parse(await ev(`JSON.stringify((() => { const m = document.querySelector('#settingsMask .modal'); return { scrollTop: m.scrollTop, pageY: window.scrollY, modalHidden: document.getElementById('settingsMask').classList.contains('hidden'), jumping: document.documentElement.classList.contains('js-jump') }; })())`));
+  check('设置弹窗内滚轮只滚动弹窗自身，不翻页', modalWheelInfo.scrollable && afterModalWheel.scrollTop > 0 && afterModalWheel.pageY === modalWheelInfo.pageY && !afterModalWheel.modalHidden && !afterModalWheel.jumping, JSON.stringify({ before: modalWheelInfo, after: afterModalWheel }));
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: modalWheelInfo.x, y: modalWheelInfo.y, deltaX: 0, deltaY: 3000, modifiers: 0 });
+  await sleep(250);
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: modalWheelInfo.x, y: modalWheelInfo.y, deltaX: 0, deltaY: 3000, modifiers: 0 });
+  await sleep(450);
+  const afterBottom = JSON.parse(await ev(`JSON.stringify({ pageY: window.scrollY, jumping: document.documentElement.classList.contains('js-jump'), modalHidden: document.getElementById('settingsMask').classList.contains('hidden') })`));
+  check('设置弹窗内滚到底后继续滚：不翻页、不滚动背后页面', afterBottom.pageY === modalWheelInfo.pageY && !afterBottom.jumping && !afterBottom.modalHidden, JSON.stringify({ beforeY: modalWheelInfo.pageY, after: afterBottom }));
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 40, y: 300, deltaX: 0, deltaY: 600, modifiers: 0 });
+  await sleep(450);
+  const afterMaskWheel = JSON.parse(await ev(`JSON.stringify({ pageY: window.scrollY, jumping: document.documentElement.classList.contains('js-jump'), modalHidden: document.getElementById('settingsMask').classList.contains('hidden') })`));
+  check('设置弹窗遮罩空白处滚轮同样不翻页', afterMaskWheel.pageY === modalWheelInfo.pageY && !afterMaskWheel.jumping && !afterMaskWheel.modalHidden, JSON.stringify({ beforeY: modalWheelInfo.pageY, after: afterMaskWheel }));
+  await key('Escape');
+  await sleep(200);
+  await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
+  await sleep(250);
+
   /* ---- roving 键盘导航 ---- */
   const nav = await ev(`(() => {
     const items = () => [...document.querySelectorAll('#bookmarkList .bm-section-head, #bookmarkList .bm-row, #bookmarkList .bm-folder-row')].filter(r => r.offsetParent !== null);

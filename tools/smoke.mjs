@@ -744,6 +744,39 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
   const maskEl = byId.get('settingsMask');
   maskEl._listeners.click.forEach(fn => fn({ target: maskEl, currentTarget: maskEl }));
   check('点遮罩关闭设置弹窗', mask.classList.contains('hidden'));
+
+  // 弹窗打开时滚轮只滚弹窗自身，绝不翻页（宽屏 / 窄屏都一样）
+  byId.get('workSettings').click();
+  const modalBox = new FakeEl();
+  modalBox.scrollTop = 0; modalBox.scrollHeight = 800; modalBox.clientHeight = 400;
+  const insideModalTarget = { closest: sel => sel === '.modal' ? modalBox : null };
+  const outsideModalTarget = { closest: () => null };
+  const beforeModalWheel = scrollToCalls;
+  let modalWheelPrevented = 0;
+  const fireWheel = (target, deltaY) => {
+    for (const w of (windowListeners.wheel || [])) {
+      w.fn({ target, deltaY, clientX: 600, clientY: 300, preventDefault() { modalWheelPrevented++; }, stopImmediatePropagation() {} });
+    }
+  };
+  fireWheel(insideModalTarget, 200);
+  check('设置弹窗内可滚动时：交给弹窗自身滚动，不翻页',
+    modalWheelPrevented === 0 && scrollToCalls === beforeModalWheel,
+    JSON.stringify({ modalWheelPrevented, deltaScroll: scrollToCalls - beforeModalWheel }));
+  modalBox.scrollTop = 400;   // 弹窗滚到底
+  fireWheel(insideModalTarget, 200);
+  check('设置弹窗内滚到底后继续滚：阻止滚动链，不翻页',
+    modalWheelPrevented === 1 && scrollToCalls === beforeModalWheel,
+    JSON.stringify({ modalWheelPrevented, deltaScroll: scrollToCalls - beforeModalWheel }));
+  fireWheel(outsideModalTarget, 300);
+  check('滚轮在设置弹窗遮罩空白处：不翻页、不滚背景',
+    modalWheelPrevented === 2 && scrollToCalls === beforeModalWheel,
+    JSON.stringify({ modalWheelPrevented, deltaScroll: scrollToCalls - beforeModalWheel }));
+  mqMatches = true;   // 窄屏：弹窗打开时同样不滚背景
+  fireWheel(outsideModalTarget, 300);
+  check('窄屏下设置弹窗打开时滚轮也不滚背后页面', modalWheelPrevented === 3 && scrollToCalls === beforeModalWheel);
+  mqMatches = false;
+  byId.get('setCancel').click();
+  check('滚轮测试后关闭设置弹窗', mask.classList.contains('hidden'));
 }
 
 const norm = t.normalizeSettings({ searchEngine: 'xxx', recentDays: '999', faviconCdn: 'yes', toolSource: 'bad', workFolder: '  ', privateFolder: '我的B' });
