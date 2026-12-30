@@ -788,13 +788,19 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 }
 
 /* 工作页：三栏对称布局，中间内容居中 */
+.page-work {
+  position: relative;
+  /* 工作页上下留白：顶部比原先收紧（元素整体上移），底部保持原样；
+     两者用变量共用，保证 .col-main 的限高与 .page-inner 的内边距始终一致 */
+  --work-top-pad: clamp(24px, 7vh, 104px);
+  --work-bottom-pad: clamp(56px, 8vh, 88px);
+}
 .page-work .page-inner {
   max-width: none;
-  /* 顶部留白自适应视口高度（原垂直居中的近似效果），但内容不再因高度变化而整体移动 */
-  padding: clamp(28px, 10vh, 140px) clamp(16px, 5vw, 64px) clamp(56px, 8vh, 88px);
+  /* 顶部留白按视口高度自适应，但比原先收紧：整体元素上移一点；内容不再因高度变化而整体移动 */
+  padding: var(--work-top-pad) clamp(16px, 5vw, 64px) var(--work-bottom-pad);
 }
 /* 工作页右上角：设置入口（直达扩展选项页，无需去浏览器扩展管理页） */
-.page-work { position: relative; }
 .work-settings {
   position: absolute;
   top: clamp(12px, 2vh, 20px);
@@ -824,7 +830,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
      多出来的高度给工具列表自己滚动，避免小窗口里靠后的工具点不到 */
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - clamp(28px, 10vh, 140px) - clamp(56px, 8vh, 88px));
+  max-height: calc(100vh - var(--work-top-pad) - var(--work-bottom-pad));
 }
 .page-work .tool-block {
   flex: 1 1 auto;
@@ -1206,7 +1212,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   .tool-tile { width: 34px; height: 34px; border-radius: 10px; font-size: 16px; }
   .tool-tile.tile-img img { width: 20px; height: 20px; }
   .tool-head { margin: 6px 4px 8px; }
-  .page-work .page-inner { padding-bottom: 64px; }
+  .page-work { --work-bottom-pad: 64px; }
   .page-dots { bottom: 8px; }
 }
 
