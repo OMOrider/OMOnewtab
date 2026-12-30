@@ -69,12 +69,9 @@ async function save(obj, okText) {
   }
 }
 
-/* 退出设置页：优先关闭当前标签页；若浏览器不允许脚本关闭（例如手动在当前标签打开），回到新标签页 */
+/* 退出设置页：直接回到新标签页（替换当前历史，避免 Back 又弹回设置页） */
 function exitOptions() {
-  window.close();
-  setTimeout(() => {
-    if (!window.closed) location.replace(chrome.runtime.getURL('newtab.html'));
-  }, 150);
+  location.replace(chrome.runtime.getURL('newtab.html'));
 }
 
 document.addEventListener('DOMContentLoaded', () => {

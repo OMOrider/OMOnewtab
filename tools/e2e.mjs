@@ -460,13 +460,11 @@ try {
   check('恢复默认并写回默认值', reset.engine === 'bing' && reset.days === '14' && reset.cdn === false && reset.raw.recentDays === 14 && reset.raw.faviconCdn === false, JSON.stringify(reset));
 
   const closeBtn = JSON.parse(await ev(`JSON.stringify((() => { const b = document.getElementById('closeBtn'); return { text: b.textContent.trim(), title: b.title, type: b.type, visible: b.offsetParent !== null }; })())`));
-  check('选项页有「退出」按钮（普通按钮，不触发保存）', closeBtn.text === '退出' && closeBtn.type === 'button' && closeBtn.visible && /关闭/.test(closeBtn.title), JSON.stringify(closeBtn));
-  await ev(`window.close = () => { window.__closeCalled = true; }`);
+  check('选项页有「退出」按钮（普通按钮，不触发保存）', closeBtn.text === '退出' && closeBtn.type === 'button' && closeBtn.visible && /回到新标签页/.test(closeBtn.title), JSON.stringify(closeBtn));
   await ev(`document.getElementById('closeBtn').click()`);
-  check('退出按钮先调用 window.close()', await ev(`!!window.__closeCalled`) === true);
   await sleep(600);
-  const fallbackPath = await ev(`location.pathname`);
-  check('window.close 未真正关闭时回到新标签页', fallbackPath === '/harness.html', fallbackPath);
+  const exitPath = await ev(`location.pathname`);
+  check('点退出直接回到新标签页（不关闭标签页）', exitPath === '/harness.html' && await ev(`!!document.getElementById('search')`), exitPath);
 
   check('页面运行期间无未捕获异常', pageErrors.length === 0, pageErrors.slice(0, 2).join(' | '));
 } catch (e) {
