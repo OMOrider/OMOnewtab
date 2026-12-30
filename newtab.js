@@ -4,123 +4,23 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-14';
+const BUILD = '20261230-15';
+
+import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINES, SEARCH_LIMIT } from './src/config.js';
+import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
+import { showToast } from './src/toast.js';
+import { settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings } from './src/settings.js';
+import { urlLikeHref, searchHref, parseSearchQuery, scoreCandidate, rankCandidates, appendHighlighted } from './src/search-core.js';
+import { faviconSrc, showLetterPlaceholder, fallbackToCdn } from './src/favicon.js';
+import { countBookmarks, isRootId, collectAllBookmarks, findParent, snapshotNode, restoreNode, findNodeById, nodeContainsId } from './src/bookmark-utils.js';
+import { ROVING_SEL, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem } from './src/roving.js';
 
 /* ---------- 小工具 ---------- */
-function el(id) { return document.getElementById(id); }
-
-function esc(s) {
-  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[c]));
-}
-
-function hostname(url) {
-  try { return new URL(url).hostname.replace(/^www\./, ''); }
-  catch (e) { return ''; }
-}
-
-function colorFor(seed) {
-  const palette = ['#185FA5', '#0F6E56', '#993C1D', '#854F0B', '#7F77DD', '#D4537E', '#3B6D11', '#993556'];
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  return palette[h % palette.length];
-}
 
 /* ---------- 页内 Toast（提示 / 错误 / 删除撤销） ---------- */
-const TOAST_MS = 4000;
-const TOAST_UNDO_MS = 6000;
 
-function showToast(message, opts) {
-  opts = opts || {};
-  const stack = el('toastStack');
-  const box = document.createElement('div');
-  box.className = 'toast' + (opts.type ? ' toast-' + opts.type : '');
-  box.setAttribute('role', opts.type === 'error' ? 'alert' : 'status');
-  const text = document.createElement('span');
-  text.className = 'toast-text';
-  text.textContent = message;
-  box.appendChild(text);
-  let timer = null;
-  const close = () => {
-    if (timer) { clearTimeout(timer); timer = null; }
-    if (box.parentElement) box.parentElement.removeChild(box);
-  };
-  if (opts.actionLabel && typeof opts.onAction === 'function') {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'toast-action';
-    btn.textContent = opts.actionLabel;
-    btn.addEventListener('click', () => { close(); opts.onAction(); });
-    box.appendChild(btn);
-  }
-  stack.appendChild(box);
-  timer = setTimeout(close, opts.duration || TOAST_MS);
-  return close;
-}
 
-/* ---------- 工作页固定工具 ----------
- * 想换成你们的工作工具，改这个数组即可：
- * { name: 显示名称, url: 网址, color: 图标底色（可省略，自动取色） }
- */
-const WORK_TOOLS = [
-  { name: '邮箱',     url: 'https://mail.qq.com',          color: '#185FA5' },
-  { name: '日历',     url: 'https://calendar.tencent.com', color: '#0F6E56' },
-  { name: '会议',     url: 'https://meeting.tencent.com',  color: '#7F77DD' },
-  { name: '文档',     url: 'https://docs.qq.com',          color: '#3B6D11' },
-  { name: '企业微信', url: 'https://work.weixin.qq.com',   color: '#993C1D' },
-  { name: '翻译',     url: 'https://fanyi.baidu.com',      color: '#854F0B' }
-];
 
-/* ---------- 可配置项（由选项页写入 chrome.storage.sync，这里保留默认值） ----------
- * searchEngine   默认搜索引擎：bing / google / baidu / duckduckgo（搜索框前缀仍可临时切换）
- * recentDays     右侧「最近添加」时间窗（天）
- * faviconCdn     在线图标补全：本地缓存取不到图标时，是否允许向 cravatar.cn / icon.horse
- *                发送书签域名来补全图标；默认 false（只显示首字母占位，不外发域名）
- * workFolder     工作页自动同步的收藏夹名称（在浏览器收藏夹里建同名文件夹放常用工具；
- *                找不到时回退到上面的 WORK_TOOLS 固定列表）
- * privateFolder  私人页左侧栏第一块同步的收藏夹名称（找不到时显示提示）
- * toolcFolder    私人页左侧栏第二块（工具B 下方）同步的收藏夹名称
- * toolSource     工具来源策略：
- *                'auto'     —— 先按名字找，找不到再取书签栏里第 1/2/3 个「有书签」的文件夹
- *                'name'     —— 只按名字找（找不到就回退：工作页用内置列表，私人页显示提示）
- *                'position' —— 只按位置取前三个文件夹，忽略名字
- *                位置兜底只看「书签栏」（书签栏 id '1'）的直接子文件夹，并按显示顺序。 */
-const SETTINGS_DEFAULTS = {
-  searchEngine: 'bing',
-  recentDays: 14,
-  faviconCdn: false,
-  workFolder: '工具A',
-  privateFolder: '工具B',
-  toolcFolder: '工具C',
-  toolSource: 'auto'
-};
-const settings = Object.assign({}, SETTINGS_DEFAULTS);
-
-/* 清洗设置：非法值回退默认、天数钳制到 1–365、文件夹名去空白且不能为空 */
-function normalizeSettings(raw) {
-  const s = Object.assign({}, SETTINGS_DEFAULTS, raw || {});
-  const out = {};
-  out.searchEngine = SEARCH_ENGINES[s.searchEngine] ? s.searchEngine : SETTINGS_DEFAULTS.searchEngine;
-  let days = parseInt(s.recentDays, 10);
-  if (!isFinite(days) || days < 1) days = SETTINGS_DEFAULTS.recentDays;
-  out.recentDays = Math.min(365, days);
-  out.faviconCdn = s.faviconCdn === true;   // 只认显式 true；缺省/非法一律关闭（隐私优先）
-  out.workFolder = String(s.workFolder || '').trim() || SETTINGS_DEFAULTS.workFolder;
-  out.privateFolder = String(s.privateFolder || '').trim() || SETTINGS_DEFAULTS.privateFolder;
-  out.toolcFolder = String(s.toolcFolder || '').trim() || SETTINGS_DEFAULTS.toolcFolder;
-  out.toolSource = ['auto', 'name', 'position'].indexOf(s.toolSource) >= 0 ? s.toolSource : SETTINGS_DEFAULTS.toolSource;
-  return out;
-}
-
-async function loadSettings() {
-  try {
-    if (!chrome.storage || !chrome.storage.sync) return settings;
-    const got = await chrome.storage.sync.get(SETTINGS_DEFAULTS);
-    Object.assign(settings, normalizeSettings(got));   // 原地更新，保持对象引用不变
-  } catch (e) { /* 读取失败：保持默认/当前值 */ }
-  return settings;
-}
 
 /* ---------- SVG 图标（静态标记，无内联脚本） ---------- */
 const SVG = {
@@ -150,58 +50,7 @@ function updateClock() {
 }
 
 /* ---------- 搜索栏 / 命令面板 ---------- */
-/* 搜索引擎：默认必应；可用前缀临时切换（前缀后必须跟空格） */
-const SEARCH_ENGINES = {
-  bing:       { name: '必应',       url: q => 'https://www.bing.com/search?q=' + encodeURIComponent(q) },
-  google:     { name: 'Google',     url: q => 'https://www.google.com/search?q=' + encodeURIComponent(q) },
-  baidu:      { name: '百度',       url: q => 'https://www.baidu.com/s?wd=' + encodeURIComponent(q) },
-  duckduckgo: { name: 'DuckDuckGo', url: q => 'https://duckduckgo.com/?q=' + encodeURIComponent(q) }
-};
-const SEARCH_PREFIXES = {
-  g: 'google', google: 'google',
-  bd: 'baidu', baidu: 'baidu',
-  bing: 'bing',
-  ddg: 'duckduckgo', duckduckgo: 'duckduckgo'
-};
-const SEARCH_LIMIT = 8;   // 本地结果最多展示条数（底部网页搜索行固定保留）
 
-/* 输入像网址时返回规范化 href，否则返回空串 */
-function urlLikeHref(input) {
-  try {
-    const u = new URL(input);
-    if (u.protocol === 'http:' || u.protocol === 'https:') return u.href;
-  } catch (e) { /* 不是合法 URL，继续判断 */ }
-  if (/^[^\s]+\.[^\s]{2,}$/.test(input) && input.indexOf('://') === -1) {
-    try { return new URL('https://' + input).href; } catch (e) { return 'https://' + input; }
-  }
-  return '';
-}
-
-function searchHref(keyword, engine) {
-  const e = SEARCH_ENGINES[engine] || SEARCH_ENGINES.bing;
-  return e.url(String(keyword || '').trim());
-}
-
-/* 解析输入：前缀切换引擎；带前缀时不把后半段当网址直接打开 */
-function parseSearchQuery(raw) {
-  const text = String(raw == null ? '' : raw).trim();
-  let engine = settings.searchEngine;
-  let keyword = text;
-  let prefixed = false;
-  const m = text.match(/^(g|google|bd|baidu|bing|ddg|duckduckgo)\s+([\s\S]+)$/i);
-  if (m) {
-    engine = SEARCH_PREFIXES[m[1].toLowerCase()];
-    keyword = m[2].trim();
-    prefixed = true;
-  }
-  return {
-    text: text,
-    engine: engine,
-    keyword: keyword,
-    prefixed: prefixed,
-    openUrl: prefixed ? '' : urlLikeHref(text)
-  };
-}
 
 /* 候选数据：书签（含文件夹路径）+ 工具 A/B/C（与各面板同一套解析规则），按 URL 去重（书签优先） */
 let searchIndexCache = null;   // { tree, items }：按书签树引用缓存，force 刷新后树对象变化会自动重建
@@ -254,67 +103,6 @@ function buildSearchCandidates() {
   return items;
 }
 
-/* 评分：多词 AND（每个词都要命中 标题/域名/URL）；标题完全相等 > 前缀 > 包含 > 仅域名/URL 命中 */
-function scoreCandidate(item, terms) {
-  const title = (item.title || '').toLowerCase();
-  const host = (item.host || '').toLowerCase();
-  const url = (item.url || '').toLowerCase();
-  for (const t of terms) {
-    if (title.indexOf(t) === -1 && host.indexOf(t) === -1 && url.indexOf(t) === -1) return 0;
-  }
-  const full = terms.join(' ');
-  if (title === full) return 4;
-  if (title.indexOf(full) === 0) return 3;
-  if (title.indexOf(full) !== -1) return 2;
-  return 1;
-}
-
-function rankCandidates(items, keyword) {
-  const terms = String(keyword || '').toLowerCase().split(/\s+/).filter(Boolean);
-  if (!terms.length) return [];
-  const scored = [];
-  for (let i = 0; i < items.length; i++) {
-    const s = scoreCandidate(items[i], terms);
-    if (s > 0) scored.push({ score: s, i: i, item: items[i] });
-  }
-  scored.sort((a, b) => (b.score - a.score) || (a.i - b.i));
-  return scored.slice(0, SEARCH_LIMIT).map(x => x.item);
-}
-
-/* 标题命中高亮：只生成文本节点和 <mark>，不拼 innerHTML */
-function appendHighlighted(parent, text, terms) {
-  const src = String(text == null ? '' : text);
-  const lower = src.toLowerCase();
-  const hit = new Array(src.length).fill(false);
-  for (const t of terms) {
-    if (!t) continue;
-    let from = 0;
-    while (from <= lower.length - t.length) {
-      const at = lower.indexOf(t, from);
-      if (at === -1) break;
-      for (let k = at; k < at + t.length; k++) hit[k] = true;
-      from = at + t.length;
-    }
-  }
-  let i = 0;
-  while (i < src.length) {
-    const on = hit[i];
-    let j = i + 1;
-    while (j < src.length && hit[j] === on) j++;
-    const seg = src.slice(i, j);
-    if (on) {
-      const mark = document.createElement('mark');
-      mark.className = 'search-hit';
-      mark.textContent = seg;
-      parent.appendChild(mark);
-    } else {
-      const plain = document.createElement('span');
-      plain.textContent = seg;
-      parent.appendChild(plain);
-    }
-    i = j;
-  }
-}
 
 const searchState = { open: false, rows: [], active: -1, parsed: null };
 
@@ -453,51 +241,6 @@ function activateSearchRow(idx) {
   hideSearchPanel();
 }
 
-/* ---------- Favicon 降级链路 ----------
- * 1) 浏览器缓存图标 chrome-extension://<id>/_favicon/（本地，始终启用）
- * 2) 仅当设置 faviconCdn=true（选项页「在线图标补全」，默认关闭）时：
- *    国内 CDN cravatar.cn → 海外 CDN icon.horse，请求只带书签域名
- * 3) 域名首字母彩色占位（本地，永远可用） */
-function faviconSrc(url) {
-  const u = new URL(chrome.runtime.getURL('/_favicon/'));
-  u.searchParams.set('pageUrl', url);
-  u.searchParams.set('size', '32');
-  return u.href;
-}
-
-/* 依次尝试的 CDN：国内优先，再海外 */
-const ICON_CDNS = [
-  d => 'https://cravatar.cn/favicon/api/index.php?url=' + encodeURIComponent(d),
-  d => 'https://icon.horse/icon/' + encodeURIComponent(d)
-];
-
-/* 本地与 CDN 都失败（或用户未开启在线图标）时，换成域名首字母彩色占位 */
-function showLetterPlaceholder(img, domain) {
-  const wrap = img.parentElement;
-  if (!wrap) return;
-  const fb = document.createElement('span');
-  fb.className = 'bm-ico-fallback';
-  fb.style.background = colorFor(domain || '?');
-  fb.textContent = (domain[0] || '?').toUpperCase();
-  wrap.replaceChild(fb, img);
-}
-
-function fallbackToCdn(img, url) {
-  const domain = hostname(url);
-  // 隐私默认：未开启「在线图标补全」时不向任何第三方 CDN 发请求，直接用本地占位
-  if (!settings.faviconCdn) {
-    showLetterPlaceholder(img, domain);
-    return;
-  }
-  const stage = Number(img.dataset.stage || 0);   // 已经失败的 CDN 个数
-  if (stage >= ICON_CDNS.length) {
-    showLetterPlaceholder(img, domain);
-    return;
-  }
-  img.dataset.stage = String(stage + 1);
-  img.src = ICON_CDNS[stage](domain);
-  img.addEventListener('error', () => fallbackToCdn(img, url), { once: true });
-}
 
 /* ---------- 收藏夹：状态与渲染 ---------- */
 let bookmarksTree = null;
@@ -534,24 +277,6 @@ function saveExpanded() {
 
 const expanded = new Set(loadExpanded());
 
-/* 书签计数记忆化：按节点对象缓存，同一棵树里每个分组/文件夹只递归统计一次 */
-const countCache = new WeakMap();
-function countBookmarks(node) {
-  if (!node) return 0;
-  const cached = countCache.get(node);
-  if (cached !== undefined) return cached;
-  let n = 0;
-  for (const c of (node.children || [])) {
-    if (c.url) n++;
-    else n += countBookmarks(c);
-  }
-  countCache.set(node, n);
-  return n;
-}
-
-/* 浏览器根节点：书签栏 / 其他书签 / 移动设备书签（不可删除、不可改名） */
-const ROOT_IDS = ['1', '2', '3'];
-function isRootId(id) { return ROOT_IDS.includes(String(id)); }
 
 /* 行内键盘：回车/空格=主操作，Delete=删除，F2=重命名，Shift+F10/菜单键=右键菜单 */
 function rowKey(e, primary, node) {
@@ -581,56 +306,6 @@ function rowKey(e, primary, node) {
   }
 }
 
-/* ---------- 列表键盘导航：roving tabindex ----------
- * 整张收藏列表（分组头 + 书签行 + 文件夹行）只保留一个 Tab 停靠点：
- * 当前行 tabindex=0、其余 -1，用 ↑/↓ 移动时焦点跟着走，重绘后回到上次的行。
- * 每行右侧的编辑/删除按钮也只有当前行能 Tab 到，避免 N 行 × 2 个按钮大量停靠。 */
-const ROVING_SEL = '.bm-section-head, .bm-row, .bm-folder-row';
-const roving = { id: null };   // 上次聚焦的行（下次 Tab 进列表落在这里）
-
-function rovingItems() {
-  const list = el('bookmarkList');
-  if (!list) return [];
-  return [...list.querySelectorAll(ROVING_SEL)].filter(r => r.offsetParent !== null);
-}
-
-function rovingAllItems() {
-  const list = el('bookmarkList');
-  return list ? [...list.querySelectorAll(ROVING_SEL)] : [];
-}
-
-function rovingItemFrom(target) {
-  if (!target || typeof target.closest !== 'function') return null;
-  return target.closest(ROVING_SEL);
-}
-
-/* 把一项设为唯一 Tab 停靠点：其余行（含折叠隐藏的行）与行内按钮全部退出 Tab 序列 */
-function setRovingActive(active) {
-  rovingAllItems().forEach(item => {
-    const isActive = item === active;
-    item.tabIndex = isActive ? 0 : -1;
-    item.querySelectorAll('.icon-btn').forEach(btn => { btn.tabIndex = isActive ? 0 : -1; });
-  });
-}
-
-/* 渲染或展开/收起后重新分配：优先回到 roving.id；不在可见列表里就取第一项 */
-function applyRovingTabindex() {
-  const items = rovingItems();
-  if (!items.length) return null;
-  let active = roving.id ? items.find(i => i.dataset.id === roving.id) : null;
-  if (!active) active = items[0];
-  roving.id = active.dataset.id;
-  setRovingActive(active);
-  return active;
-}
-
-/* 把焦点移到某行并让它成为唯一 Tab 停靠点 */
-function focusRovingItem(item) {
-  if (!item) return;
-  roving.id = item.dataset.id;
-  setRovingActive(item);
-  if (typeof item.focus === 'function') item.focus();
-}
 
 function renderBookmarkRow(node, depth) {
   const row = document.createElement('div');
@@ -688,9 +363,9 @@ function renderBookmarkRow(node, depth) {
   row.append(check, icoWrap, title, domain, actions);
   row.addEventListener('click', e => {
     if (handleRowSelect(e, node.id)) return;   // 多选 / Ctrl(⌘)+点击 / Shift 连选
-    openNode(node, e);
+  openNode(node);
   });
-  row.addEventListener('auxclick', e => { if (e.button === 1) { e.preventDefault(); openNode(node, e); } });
+  row.addEventListener('auxclick', e => { if (e.button === 1) { e.preventDefault(); openNode(node); } });
   row.addEventListener('keydown', e => rowKey(e, () => (multiMode ? toggleSel(node.id) : openNode(node)), node));
   row.addEventListener('contextmenu', e => {
     e.preventDefault();
@@ -736,7 +411,7 @@ function renderFolderRow(folder, depth) {
   name.title = name.textContent;
   const count = document.createElement('span');
   count.className = 'count';
-  count.textContent = countBookmarks(folder);
+  count.textContent = String(countBookmarks(folder));
   row.setAttribute('aria-label', name.textContent + '，共 ' + count.textContent + ' 项');
 
   const body = document.createElement('div');
@@ -810,7 +485,7 @@ function renderSection(rootChild) {
   name.textContent = rootChild.title || '未命名文件夹';
   const count = document.createElement('span');
   count.className = 'count';
-  count.textContent = countBookmarks(rootChild);
+  count.textContent = String(countBookmarks(rootChild));
   head.setAttribute('aria-label', name.textContent + '，共 ' + count.textContent + ' 项');
 
   const body = document.createElement('div');
@@ -871,14 +546,6 @@ function setSortMode(mode) {
   renderTree();
 }
 
-/* 递归收集所有书签（按树顺序，跨文件夹） */
-function collectAllBookmarks(node, out) {
-  for (const c of (node.children || [])) {
-    if (c.url) out.push(c);
-    else collectAllBookmarks(c, out);
-  }
-  return out;
-}
 
 /* 参与展示的根分组：跳过「移动设备书签」(id 3)，它只在单台设备上有效 */
 function rootChildren() {
@@ -940,41 +607,6 @@ function openNode(node) {
 }
 
 /* ---------- 增删改 ---------- */
-/* 找到某节点的父文件夹（返回树节点；顶层根节点的父级为 null） */
-function findParent(node, id) {
-  for (const c of (node.children || [])) {
-    if (c.id === id) return node;
-    if (!c.url) {
-      const r = findParent(c, id);
-      if (r) return r;
-    }
-  }
-  return null;
-}
-
-/* 删除前快照：只保留重建需要的字段（标题/网址/子节点递归），不依赖后续被改动的树对象 */
-function snapshotNode(node) {
-  return {
-    title: node.title || '',
-    url: node.url || '',
-    children: node.children ? node.children.map(snapshotNode) : undefined
-  };
-}
-
-/* 把快照节点按原位置重建（返回新建的节点） */
-async function restoreNode(snap, parentId, index) {
-  const info = { parentId: parentId, title: snap.title };
-  if (snap.url) info.url = snap.url;
-  if (typeof index === 'number' && index >= 0) info.index = index;
-  const created = await chrome.bookmarks.create(info);
-  if (!snap.url) {
-    let i = 0;
-    for (const child of snap.children || []) {
-      await restoreNode(child, created.id, i++);
-    }
-  }
-  return created;
-}
 
 /* 立即删除若干项（已整理为顶层项，避免父子同时被选时重复删除），并给出可撤销 Toast */
 async function deleteEntries(entries, message) {
@@ -1273,12 +905,6 @@ function openEdit(node) {
   el('fldTitle').focus();
 }
 
-function normalizeUrl(raw) {
-  let url = (raw || '').trim();
-  if (!url) return '';
-  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(url)) url = 'https://' + url;
-  return url;
-}
 
 async function saveModal() {
   const title = el('fldTitle').value.trim();
@@ -1600,7 +1226,7 @@ function setupPageNav() {
   // （关键：不 preventDefault 时浏览器会把滚动「链式传导」到页面，绕过所有 JS 逻辑）
   window.addEventListener('wheel', e => {
     if (isNarrowMode()) return;   // 窄屏：不拦截，交给浏览器原生滚动
-    const side = e.target.closest('.page-private .col-left .side-block, .page-private .bm-list, .page-private .col-right');
+    const side = /** @type {Element} */ (e.target).closest('.page-private .col-left .side-block, .page-private .bm-list, .page-private .col-right');
     if (!side) return;
     e.stopImmediatePropagation();
     if (lock) { e.preventDefault(); return; }   // 翻页动画中：内部容器也不滚（否则落地时列表已被误滚）
@@ -1673,7 +1299,7 @@ function setupPageNav() {
         return;
       }
       // 其他容器滚到头 → 继续走翻页
-    } else if (e.target.closest('.page-private .col-left') ||
+    } else if (/** @type {Element} */ (e.target).closest('.page-private .col-left') ||
                (onPriv && sideRect &&
                 e.clientX >= sideRect.left - 8 && e.clientX <= sideRect.right + 8)) {
       e.preventDefault();   // 禁止滚动链：空白区域也不能带动页面
@@ -1775,7 +1401,7 @@ function bindSearch(input) {
   updateClear();
   // 点击搜索区域以外的地方收起面板（点结果行/清空按钮不算）
   document.addEventListener('mousedown', e => {
-    const t = e.target;
+    const t = /** @type {any} */ (e.target);
     if (t && typeof t.closest === 'function' && t.closest('.search-wrap')) return;
     hideSearchPanel();
   });
@@ -1786,7 +1412,7 @@ function bindEvents() {
 
   el('btnNew').addEventListener('click', () => openNew(null));   // 新建文件夹
   el('btnView').addEventListener('click', toggleViewMode);       // 分组/平铺切换
-  el('sortSel').addEventListener('change', e => setSortMode(e.target.value));   // 平铺排序
+  el('sortSel').addEventListener('change', e => setSortMode(/** @type {HTMLSelectElement} */ (e.target).value));   // 平铺排序
 
   el('btnSave').addEventListener('click', saveModal);
   el('btnCancel').addEventListener('click', closeModal);
@@ -1810,7 +1436,7 @@ function bindEvents() {
       return;
     }
     if (e.key !== 'Enter' || e.isComposing) return;
-    const tag = e.target.tagName;
+    const tag = /** @type {Element} */ (e.target).tagName;
     if (tag === 'SELECT' || tag === 'BUTTON' || tag === 'TEXTAREA') return;
     e.preventDefault();
     saveModal();
@@ -1833,11 +1459,11 @@ function bindEvents() {
 
   // 空白处右键 → 新建文件夹（仅第二页收藏区；第一页不拦截右键，保持浏览器默认菜单）
   document.addEventListener('contextmenu', e => {
-    if (e.target.closest('#pageWork')) return;   // 第一页：无自定义右键
+    if (/** @type {Element} */ (e.target).closest('#pageWork')) return;   // 第一页：无自定义右键
     // 输入控件保留浏览器原生菜单，否则搜索框里右键出不来「粘贴」
-    if (e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (/** @type {Element} */ (e.target).closest('input, textarea, select, [contenteditable="true"]')) return;
     e.preventDefault();
-    if (e.target.closest('.bm-row') || e.target.closest('.bm-folder-row') || e.target.closest('.bm-section-head')) return;
+    if (/** @type {Element} */ (e.target).closest('.bm-row') || /** @type {Element} */ (e.target).closest('.bm-folder-row') || /** @type {Element} */ (e.target).closest('.bm-section-head')) return;
     showMenu(e.clientX, e.clientY, [
       { label: '新建文件夹', action: () => openNew(null) }
     ], document.activeElement);
@@ -1894,7 +1520,7 @@ function bindEvents() {
     const rows = rovingItems();
     if (!rows.length) return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      const cur = document.activeElement;
+      const cur = /** @type {HTMLElement} */ (document.activeElement);
       const expandable = cur && cur.classList &&
         (cur.classList.contains('bm-folder-row') || cur.classList.contains('bm-section-head'));
       if (!expandable) return;
@@ -1923,7 +1549,7 @@ function bindEvents() {
   });
 
   bmList.addEventListener('dragstart', e => {
-    const row = e.target.closest('.bm-row, .bm-folder-row, .bm-section-head');
+    const row = /** @type {any} */ (e.target).closest('.bm-row, .bm-folder-row, .bm-section-head');
     if (!row) return;
     dragId = row.dataset.id;
     e.dataTransfer.effectAllowed = 'move';
@@ -2023,23 +1649,6 @@ function siblingIndex(parentNode, childId) {
   return i < 0 ? 0 : i;
 }
 
-function findNodeById(node, id) {
-  if (!node) return null;
-  if (node.id === id) return node;
-  for (const c of (node.children || [])) {
-    const r = findNodeById(c, id);
-    if (r) return r;
-  }
-  return null;
-}
-
-function nodeContainsId(node, id) {
-  for (const c of (node.children || [])) {
-    if (c.id === id) return true;
-    if (nodeContainsId(c, id)) return true;
-  }
-  return false;
-}
 
 /* ---------- 启动 ---------- */
 updateClock();
@@ -2082,3 +1691,7 @@ foot.className = 'foot-build';
 foot.textContent = 'OMOnewtab ' + BUILD;
 document.body.appendChild(foot);
 console.log('[OMOnewtab] build', BUILD);
+
+
+/* 仅测试使用：tools/smoke.mjs 通过动态 import 读取这些内部引用 */
+export const __test = { BUILD, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu };

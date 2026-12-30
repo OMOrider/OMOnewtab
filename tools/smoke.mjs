@@ -1,9 +1,12 @@
-// 冒烟测试：用假 DOM / 假 chrome 在 Node 里跑真实 newtab.js，验证没有运行时错误。
+// 冒烟测试：用假 DOM / 假 chrome 在 Node 里跑真实页面模块，验证没有运行时错误。
 // 用法：node tools/smoke.mjs
 import fs from 'node:fs';
-import vm from 'node:vm';
 
-const code = fs.readFileSync(new URL('../newtab.js', import.meta.url), 'utf8');
+const read = rel => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
+const srcDir = new URL('../src/', import.meta.url);
+const srcFiles = fs.readdirSync(srcDir).filter(f => f.endsWith('.js')).sort();
+// 静态断言面向全部页面源码（入口 + 拆出的模块）
+const code = read('../newtab.js') + '\n' + srcFiles.map(f => read('../src/' + f)).join('\n');
 const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 const html = fs.readFileSync(new URL('../newtab.html', import.meta.url), 'utf8');
 const optionsHtml = fs.readFileSync(new URL('../options.html', import.meta.url), 'utf8');
@@ -163,52 +166,39 @@ const chrome = {
   },
 };
 
-const sandbox = {
-  document, chrome, MouseEvent,
-  window: {
-    open: (u, target, features) => { opened.push(u); openArgs.push([u, target, features]); },
-    addEventListener: (t, fn, opts) => { (windowListeners[t] ||= []).push({ fn, opts }); },
-    scrollTo: () => { scrollToCalls++; },
-    innerWidth: 1400, innerHeight: 900, location: { href: '' }
-  },
-  localStorage: {
-    getItem: (k) => (storage.has(k) ? storage.get(k) : null),
-    setItem: (k, v) => { storage.set(k, String(v)); }
-  },
-  console, confirm: () => true, alert: m => console.log('  [alert]', m),
+// 浏览器全局 shim：ES module 从 globalThis 解析 document / window / chrome 等
+const windowObj = {
+  open: (u, target, features) => { opened.push(u); openArgs.push([u, target, features]); },
+  addEventListener: (t, fn, opts) => { (windowListeners[t] ||= []).push({ fn, opts }); },
+  scrollTo: () => { scrollToCalls++; },
+  innerWidth: 1400, innerHeight: 900, location: { href: '' },
+  matchMedia: (q) => (String(q).includes('prefers-reduced-motion') ? reducedMqObj : mqObj)
+};
+const localStorageStub = {
+  getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+  setItem: (k, v) => { storage.set(k, String(v)); }
+};
+const browserGlobals = {
+  document, chrome, MouseEvent, window: windowObj, localStorage: localStorageStub,
+  confirm: () => true, alert: m => console.log('  [alert]', m),
   setInterval: () => 0,
   setTimeout: (f) => { const id = ++timerSeq; pendingTimers.set(id, f); return id; },
   clearTimeout: (id) => { pendingTimers.delete(id); },
   IntersectionObserver: class { constructor(cb) { this.cb = cb; } observe() {} unobserve() {} disconnect() {} },
   ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
   requestAnimationFrame: f => { f(); return 0; },
-  matchMedia: (q) => (String(q).includes('prefers-reduced-motion') ? reducedMqObj : mqObj),
+  matchMedia: windowObj.matchMedia,
   getComputedStyle: () => ({ overflowY: 'visible' }),
-  URL, Date, Math, JSON, Number, String, Object, Array, Set, Map, Promise, encodeURIComponent, decodeURIComponent,
 };
+Object.assign(globalThis, browserGlobals);
 
-vm.createContext(sandbox);
-vm.runInContext(code + `
-;globalThis.__t = {
-  BUILD, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks,
-  enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel,
-  renderTree, isRootId, sortFlatItems, setSortMode, updateClock,
-  barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode,
-  showToast, deleteNode, multiDelete, selectedEntries,
-  expanded, loadExpanded, saveExpanded, EXPANDED_KEY,
-  parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates,
-  renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow,
-  settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings,
-  handleRowSelect, selectRangeTo,
-  roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem,
-  openModal, closeModal, showMenu, hideMenu
-};`, sandbox);
+const pageModule = await import(new URL('../newtab.js', import.meta.url).href);
 
 const tick = () => new Promise(r => setImmediate(r));
 await tick();
 await tick();
 
-const t = sandbox.__t;
+const t = pageModule.__test;
 const fail = [];
 const check = (name, cond, extra = '') => { console.log((cond ? '  OK   ' : '  FAIL ') + name + (extra ? ' — ' + extra : '')); if (!cond) fail.push(name); };
 
@@ -412,7 +402,7 @@ for (const w of wheelListeners) {
 }
 check('窄屏滚轮不被拦截', prevented === 0, String(prevented));
 check('窄屏滚轮不触发翻页',
-  scrollToCalls === beforeScroll && !sandbox.window.__isJumping, String(scrollToCalls - beforeScroll));
+  scrollToCalls === beforeScroll && !windowObj.__isJumping, String(scrollToCalls - beforeScroll));
 scrollListeners.forEach(l => l.fn({}));
 check('窄屏滚动不吸附页顶', scrollToCalls === beforeScroll, String(scrollToCalls - beforeScroll));
 mqMatches = false;
@@ -434,8 +424,8 @@ for (const w of wheelListeners) {
   });
 }
 check('减少动态效果时宽屏翻页直接跳转（不走 650ms 缓动）',
-  preventedWide >= 1 && scrollToCalls === beforeReduced + 1 && !sandbox.window.__isJumping,
-  JSON.stringify({ preventedWide, deltaScrollTo: scrollToCalls - beforeReduced, jumping: !!sandbox.window.__isJumping }));
+  preventedWide >= 1 && scrollToCalls === beforeReduced + 1 && !windowObj.__isJumping,
+  JSON.stringify({ preventedWide, deltaScrollTo: scrollToCalls - beforeReduced, jumping: !!windowObj.__isJumping }));
 reducedMatches = false;
 
 // —— Esc 逐层关闭：右键菜单 → 弹窗 → 多选，关弹窗不连带退出多选 ——

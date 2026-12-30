@@ -1,0 +1,17 @@
+{
+  "name": "omonewtab",
+  "version": "1.0.10",
+  "private": true,
+  "type": "module",
+  "description": "OMOnewtab — Edge/Chrome 新标签页扩展（本地收藏夹工作台）",
+  "scripts": {
+    "test": "node tools/smoke.mjs",
+    "e2e": "node tools/e2e.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "verify": "npm run test && npm run typecheck && npm run e2e"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.43",
+    "typescript": "^5.9.3"
+  }
+}

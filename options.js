@@ -15,6 +15,7 @@ const DEFAULTS = {
 const ENGINES = ['bing', 'google', 'baidu', 'duckduckgo'];
 const SOURCES = ['auto', 'name', 'position'];
 
+/** @param {string} id @returns {any} */
 function $(id) { return document.getElementById(id); }
 
 /* 清洗：非法值回退默认、天数钳制 1–365、文件夹名去空白且不能为空 */

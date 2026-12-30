@@ -4,3 +4,5 @@ repro-*
 *.sync-conflict-*
 # 打包产物
 dist/
+# 开发依赖（仅本地类型检查用，扩展运行时零依赖）
+node_modules/

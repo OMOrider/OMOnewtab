@@ -1,0 +1,466 @@
+// 真实浏览器端到端测试：Node 零依赖启动本机 Edge/Chrome（headless + CDP），
+// 通过本地 HTTP 服务加载扩展页面（注入 chrome.bookmarks / storage / runtime 桩），验证真实渲染与交互。
+// 用法：node tools/e2e.mjs   （可用环境变量 BROWSER_PATH 指定浏览器可执行文件）
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import net from 'node:net';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- 1. 临时目录：复制运行时文件 + 写桩脚本 ---------- */
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omo-e2e-'));
+for (const f of ['newtab.html', 'newtab.js', 'style.css', 'options.html', 'options.css', 'options.js', 'manifest.json']) {
+  fs.copyFileSync(path.join(ROOT, f), path.join(tmp, f));
+}
+for (const d of ['src', 'fonts', 'icons']) {
+  fs.cpSync(path.join(ROOT, d), path.join(tmp, d), { recursive: true });
+}
+
+const STUB = `
+(function () {
+  // 书签树夹具：0=根，1=书签栏，2=其他书签，3=移动设备书签（应被排除）
+  const tree = { id: '0', title: '', children: [
+    { id: '1', title: '书签栏', parentId: '0', children: [
+      { id: 'b1', title: 'React 官方文档', url: 'https://react.dev/', parentId: '1', index: 0 },
+      { id: 'f1', title: '资料夹', parentId: '1', index: 1, children: [
+        { id: 'b2', title: 'Inner', url: 'https://inner.example/', parentId: 'f1', index: 0 }
+      ] },
+      { id: 'b3', title: 'Third', url: 'https://three.example/', parentId: '1', index: 2 }
+    ] },
+    { id: '2', title: '其他书签', parentId: '0', children: [
+      { id: 'b4', title: 'Fourth', url: 'https://four.example/', parentId: '2', index: 0 }
+    ] },
+    { id: '3', title: '移动设备书签', parentId: '0', children: [] }
+  ] };
+  const L = { created: [], removed: [], changed: [], moved: [], storage: [] };
+  const fire = (list, args) => list.forEach(fn => { try { fn.apply(null, args); } catch (e) { /* 测试桩忽略 */ } });
+  window.__opened = [];
+  window.__treeCalls = 0;
+  window.__storageSets = 0;
+  window.__fire = (type, ...args) => fire(L[type] || [], args);
+  window.open = function (u, target, features) { window.__opened.push([u, target, features]); return null; };
+
+  function find(id, node) {
+    node = node || tree;
+    if (node.id === id) return node;
+    for (const c of (node.children || [])) { const r = find(id, c); if (r) return r; }
+    return null;
+  }
+  function remove(node, id) {
+    const i = (node.children || []).findIndex(c => c.id === id);
+    if (i >= 0) return node.children.splice(i, 1)[0];
+    for (const c of (node.children || [])) { const r = remove(c, id); if (r) return r; }
+    return null;
+  }
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const SYNC_KEY = 'omo_stub_sync';
+
+  const chromeStub = {
+    runtime: { getURL: p => location.origin + '/' + String(p).replace(/^\\/+/, '') },
+    storage: {
+      sync: {
+        get(defaults) {
+          let saved = {};
+          try { saved = JSON.parse(localStorage.getItem(SYNC_KEY) || '{}'); } catch (e) {}
+          return Promise.resolve(Object.assign({}, defaults, saved));
+        },
+        set(obj) {
+          window.__storageSets++;
+          let saved = {};
+          try { saved = JSON.parse(localStorage.getItem(SYNC_KEY) || '{}'); } catch (e) {}
+          const merged = Object.assign(saved, obj);
+          localStorage.setItem(SYNC_KEY, JSON.stringify(merged));
+          setTimeout(() => fire(L.storage, [{}, 'sync']), 0);   // chrome.storage.onChanged(changes, areaName)
+          return Promise.resolve();
+        }
+      },
+      onChanged: { addListener(fn) { L.storage.push(fn); } }
+    },
+    bookmarks: {
+      getTree() { window.__treeCalls++; return Promise.resolve([clone(tree)]); },
+      create(info) {
+        const parent = find(info.parentId) || tree;
+        const node = { id: 'n' + Date.now(), title: info.title || '', url: info.url, parentId: parent.id };
+        (parent.children = parent.children || []).push(node);
+        setTimeout(() => fire(L.created, [node.id, node]), 0);
+        return Promise.resolve(node);
+      },
+      update(id, patch) {
+        const node = find(id);
+        if (node) Object.assign(node, patch);
+        setTimeout(() => fire(L.changed, [id, patch]), 0);
+        return Promise.resolve(node || {});
+      },
+      move(id, info) {
+        const node = remove(tree, id);
+        const parent = find(info.parentId) || tree;
+        if (node) { node.parentId = parent.id; (parent.children = parent.children || []).push(node); }
+        setTimeout(() => fire(L.moved, [id, info]), 0);
+        return Promise.resolve(node || {});
+      },
+      remove(id) { const node = remove(tree, id); setTimeout(() => fire(L.removed, [id]), 0); return Promise.resolve(node || {}); },
+      removeTree(id) { return this.remove(id); },
+      onCreated: { addListener(fn) { L.created.push(fn); } },
+      onRemoved: { addListener(fn) { L.removed.push(fn); } },
+      onChanged: { addListener(fn) { L.changed.push(fn); } },
+      onMoved: { addListener(fn) { L.moved.push(fn); } }
+    }
+  };
+  // 同页模拟一次 storage.sync 写入并触发 onChanged（跨标签页事件在桩里无法传递）
+  window.__setSync = function (obj) {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(SYNC_KEY) || '{}'); } catch (e) {}
+    localStorage.setItem(SYNC_KEY, JSON.stringify(Object.assign(saved, obj)));
+    fire(L.storage, [{}, 'sync']);
+  };
+
+  try { window.chrome = Object.assign(window.chrome || {}, chromeStub); }
+  catch (e) { Object.assign(window.chrome, chromeStub); }
+})();
+`;
+fs.writeFileSync(path.join(tmp, 'stub.js'), STUB, 'utf8');
+
+// harness 页面：先执行经典桩脚本，再加载页面模块
+for (const [src, dst] of [['newtab.html', 'harness.html'], ['options.html', 'options-harness.html']]) {
+  let page = fs.readFileSync(path.join(tmp, src), 'utf8');
+  page = page.replace(/<script([^>]*)><\/script>/, '<script src="stub.js"></script>\n  <script$1></script>');
+  // 两页的 options 链接等保持不变；e2e 只通过本地 http 服务访问
+  fs.writeFileSync(path.join(tmp, dst), page, 'utf8');
+}
+
+/* ---------- 2. 本地静态服务 ---------- */
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.woff2': 'font/woff2',
+  '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon'
+};
+const server = http.createServer((req, res) => {
+  const urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (urlPath.startsWith('/_favicon/')) { res.writeHead(404); res.end('no favicon'); return; }
+  const file = path.join(tmp, urlPath === '/' ? 'harness.html' : urlPath);
+  if (!file.startsWith(tmp) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    res.writeHead(404); res.end('not found'); return;
+  }
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+  fs.createReadStream(file).pipe(res);
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+/* ---------- 3. 启动真实浏览器 ---------- */
+function findBrowser() {
+  const candidates = [
+    process.env.BROWSER_PATH,
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'
+  ];
+  return candidates.find(p => p && fs.existsSync(p));
+}
+const browserPath = findBrowser();
+if (!browserPath) { console.error('找不到 Edge/Chrome，可设置 BROWSER_PATH 后重试'); process.exit(2); }
+
+const freePort = () => new Promise((resolve, reject) => {
+  const s = net.createServer();
+  s.on('error', reject);
+  s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+});
+const port = await freePort();
+const profileDir = path.join(tmp, 'profile');
+const proc = spawn(browserPath, [
+  '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+  '--disable-extensions', `--remote-debugging-port=${port}`, `--user-data-dir=${profileDir}`,
+  '--window-size=1200,800', 'about:blank'
+], { stdio: 'ignore' });
+
+const results = [];
+const pageErrors = [];
+const requests = [];
+let activeSession = -1;
+const send = (method, params = {}) => new Promise((resolve, reject) => {
+  const id = ++send.seq;
+  send.pending.set(id, { resolve, reject });
+  const payload = { id, method, params };
+  if (method.startsWith('Target.')) send.browserWs.send(JSON.stringify(payload));
+  else send.ws.send(JSON.stringify(payload));
+});
+send.seq = 0; send.pending = new Map();
+
+async function connect() {
+  let target = null;
+  for (let i = 0; i < 80 && !target; i++) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      target = list.find(t => t.type === 'page');
+    } catch (e) { /* 浏览器还没起来 */ }
+    if (!target) await sleep(250);
+  }
+  if (!target) throw new Error('无法连接浏览器 CDP');
+  send.ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { send.ws.onopen = res; send.ws.onerror = rej; });
+  send.ws.onmessage = evt => {
+    const m = JSON.parse(evt.data);
+    if (m.id && send.pending.has(m.id)) {
+      const { resolve, reject } = send.pending.get(m.id);
+      send.pending.delete(m.id);
+      m.error ? reject(new Error(JSON.stringify(m.error))) : resolve(m.result);
+    } else if (m.method === 'Runtime.exceptionThrown') {
+      pageErrors.push(String(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
+    } else if (m.method === 'Network.requestWillBeSent') {
+      requests.push(m.params.request.url);
+    }
+  };
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('Network.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
+}
+
+const ev = async expr => {
+  const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+  if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 600));
+  return r.result.value;
+};
+const check = (name, ok, extra = '') => {
+  results.push(!!ok);
+  console.log((ok ? 'OK   ' : 'FAIL ') + name + (extra ? ' — ' + extra : ''));
+};
+const waitFor = async (expr, timeout = 4000) => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    try { if (await ev(expr)) return true; } catch (e) { /* 页面切换中 */ }
+    await sleep(100);
+  }
+  return false;
+};
+const KEYCODES = {
+  Tab: [9, 'Tab'], Enter: [13, 'Enter'], Escape: [27, 'Escape'], ArrowDown: [40, 'ArrowDown'],
+  ArrowUp: [38, 'ArrowUp'], ArrowLeft: [37, 'ArrowLeft'], ArrowRight: [39, 'ArrowRight'],
+  F2: [113, 'F2'], F10: [121, 'F10'], PageDown: [34, 'PageDown']
+};
+async function key(k, modifiers = 0) {
+  const [vk, code] = KEYCODES[k];
+  const extra = k === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {};
+  await send('Input.dispatchKeyEvent', Object.assign({ type: k === 'Enter' ? 'keyDown' : 'keyDown', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers }, extra));
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
+  await sleep(110);
+}
+
+try {
+  await connect();
+  await send('Page.navigate', { url: `${base}/harness.html` });
+  await sleep(900);   // 等模块脚本加载完成再开始轮询（导航中发 evaluate 在 Edge 上可能不返回）
+  await waitFor(`!!document.querySelector('#bookmarkList .bm-row')`, 6000);
+  await sleep(400);
+
+  /* ---- 启动 / 渲染 / 字体/构建标记 ---- */
+  const boot = JSON.parse(await ev(`JSON.stringify({
+    build: document.querySelector('.foot-build') && document.querySelector('.foot-build').textContent,
+    rows: document.querySelectorAll('#bookmarkList .bm-row').length,
+    sections: document.querySelectorAll('#bookmarkList .bm-section').length,
+    focused: document.activeElement && document.activeElement.id,
+    activeStop: [...document.querySelectorAll('#bookmarkList .bm-section-head, #bookmarkList .bm-row, #bookmarkList .bm-folder-row')].filter(r => r.tabIndex === 0).length,
+    rowTitles: [...document.querySelectorAll('#bookmarkList .bm-row .bm-title')].map(n => n.textContent)
+  })`));
+  check('页面模块正常启动且构建标记正确', /OMOnewtab \d{8}-\d+/.test(boot.build || ''), boot.build);
+  check('收藏夹按分组渲染，移动设备书签被排除', boot.rows >= 3 && boot.sections >= 2 && !boot.rowTitles.includes('M'), JSON.stringify({ rows: boot.rows, sections: boot.sections }));
+  check('启动时自动聚焦搜索框', boot.focused === 'search', String(boot.focused));
+  check('roving tabindex：整张收藏列表只有一个 Tab 停靠点', boot.activeStop === 1, String(boot.activeStop));
+
+  /* ---- roving 键盘导航 ---- */
+  const nav = await ev(`(() => {
+    const items = () => [...document.querySelectorAll('#bookmarkList .bm-section-head, #bookmarkList .bm-row, #bookmarkList .bm-folder-row')].filter(r => r.offsetParent !== null);
+    const first = document.querySelector('#bookmarkList .bm-row[data-id="b1"]');
+    first.focus();
+    return { items: items().map(r => r.dataset.id) };
+  })()`);
+  await key('ArrowDown');
+  let cur = await ev(`document.activeElement && document.activeElement.dataset && document.activeElement.dataset.id`);
+  const nextId = nav.items[nav.items.indexOf('b1') + 1];
+  check('↓ 移动焦点到下一个可见行并保持唯一停靠点', cur === nextId && await ev(`[...document.querySelectorAll('#bookmarkList .bm-row, #bookmarkList .bm-folder-row, #bookmarkList .bm-section-head')].filter(r => r.tabIndex === 0).length === 1`), String(cur));
+  // 文件夹行 ←/→ 收起/展开
+  await ev(`document.querySelector('#bookmarkList .bm-folder-row[data-id="f1"]').focus()`);
+  await key('ArrowRight');
+  let folderOpen = await ev(`document.querySelector('#bookmarkList .bm-folder-row[data-id="f1"]').getAttribute('aria-expanded')`);
+  check('→ 展开文件夹', folderOpen === 'true', String(folderOpen));
+  await key('ArrowDown');
+  cur = await ev(`document.activeElement && document.activeElement.dataset && document.activeElement.dataset.id`);
+  check('展开后 ↓ 可进入子书签', cur === 'b2', String(cur));
+  await ev(`document.querySelector('#bookmarkList .bm-folder-row[data-id="f1"]').focus()`);
+  await key('ArrowLeft');
+  folderOpen = await ev(`document.querySelector('#bookmarkList .bm-folder-row[data-id="f1"]').getAttribute('aria-expanded')`);
+  check('← 收起文件夹', folderOpen === 'false', String(folderOpen));
+  const btnTab = await ev(`(() => { const row = document.querySelector('#bookmarkList .bm-row[data-id="b1"]'); row.focus(); return [...row.querySelectorAll('.icon-btn')].map(b => b.tabIndex); })()`);
+  check('当前行内按钮可 Tab，其余行按钮退出 Tab 序列', btnTab.length >= 2 && btnTab.every(v => v === 0) && await ev(`[...document.querySelectorAll('#bookmarkList .bm-row:not(:focus-within) .bm-actions .icon-btn')].every(b => b.tabIndex === -1)`), JSON.stringify(btnTab));
+
+  /* ---- 搜索命令面板 + noopener ---- */
+  await ev(`(() => { const i = document.getElementById('search'); i.focus(); i.value = 'react'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await sleep(200);
+  const search = JSON.parse(await ev(`JSON.stringify({
+    open: !document.getElementById('searchPanel').classList.contains('hidden'),
+    rows: document.querySelectorAll('#searchResults .search-row').length,
+    active: document.querySelectorAll('#searchResults .search-row.active').length
+  })`));
+  check('输入关键词弹出本地搜索面板并有高亮行', search.open && search.rows > 0 && search.active === 1, JSON.stringify(search));
+  await key('Escape');
+  check('Esc 关闭搜索面板', await ev(`document.getElementById('searchPanel').classList.contains('hidden')`));
+  await ev(`(() => { const i = document.getElementById('search'); i.focus(); i.value = 'g react hooks'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await key('Enter');
+  let opened = JSON.parse(await ev(`JSON.stringify(window.__opened)`));
+  check('前缀搜索回车用 Google 打开且带 noopener', opened.length === 1 && /google\.com\/search\?q=react(\+|%20)hooks/.test(opened[0][0]) && opened[0][2] === 'noopener', JSON.stringify(opened.slice(-1)));
+  await ev(`(() => { const i = document.getElementById('search'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+
+  /* ---- 弹窗 / 菜单无障碍 ---- */
+  await ev(`(() => { const r = document.querySelector('#bookmarkList .bm-row[data-id="b1"]'); r.focus(); })()`);
+  await sleep(150);
+  await key('F2');
+  let modal = JSON.parse(await ev(`JSON.stringify({
+    open: !document.getElementById('modalMask').classList.contains('hidden'),
+    role: document.getElementById('modalMask').querySelector('.modal').getAttribute('role'),
+    aria: document.getElementById('modalMask').querySelector('.modal').getAttribute('aria-modal'),
+    active: document.activeElement && document.activeElement.id
+  })`));
+  check('F2 打开编辑弹窗，具备 dialog 语义且焦点进入输入框', modal.open && modal.role === 'dialog' && modal.aria === 'true' && modal.active === 'fldTitle', JSON.stringify(modal));
+  await ev(`(() => { const m = document.querySelector('#modalMask .modal'); const first = m.querySelector('#fldTitle'); first.focus(); })()`);
+  const focusableCount = await ev(`[...document.querySelectorAll('#modalMask input, #modalMask select, #modalMask button')].filter(e => !e.disabled && e.offsetParent !== null).length`);
+  for (let i = 0; i < focusableCount; i++) await key('Tab');
+  const focusAfterTabs = await ev(`document.activeElement && document.activeElement.id`);
+  check(`Tab 在弹窗内循环（${focusableCount} 个可聚焦控件走一圈回到标题输入框）`, focusAfterTabs === 'fldTitle', String(focusAfterTabs));
+  await key('Escape');
+  modal = JSON.parse(await ev(`JSON.stringify({ open: !document.getElementById('modalMask').classList.contains('hidden'), active: document.activeElement && document.activeElement.dataset && document.activeElement.dataset.id })`));
+  check('Esc 关闭弹窗并把焦点归还给原行', !modal.open && modal.active === 'b1', JSON.stringify(modal));
+
+  await ev(`(() => { document.querySelector('#bookmarkList .bm-row[data-id="b1"]').focus(); })()`);
+  await sleep(150);
+  await key('F10', 8);
+  let menu = JSON.parse(await ev(`JSON.stringify({
+    open: !document.getElementById('ctxMenu').classList.contains('hidden'),
+    role: document.getElementById('ctxMenu').getAttribute('role'),
+    activeIn: document.getElementById('ctxMenu').contains(document.activeElement)
+  })`));
+  check('Shift+F10 打开右键菜单且焦点进第一项', menu.open && menu.role === 'menu' && menu.activeIn, JSON.stringify(menu));
+  const firstItem = await ev(`document.activeElement.textContent.trim()`);
+  await key('ArrowDown');
+  const secondItem = await ev(`document.activeElement.textContent.trim()`);
+  check('菜单 ↓ 移动焦点', firstItem !== secondItem, `${firstItem} → ${secondItem}`);
+  await key('Enter');
+  opened = JSON.parse(await ev(`JSON.stringify(window.__opened)`));
+  check('菜单 Enter 执行「在新标签页打开」且带 noopener', opened.length === 2 && opened[1][0] === 'https://react.dev/' && opened[1][2] === 'noopener', JSON.stringify(opened.slice(-1)));
+  check('执行后菜单收起', await ev(`document.getElementById('ctxMenu').classList.contains('hidden')`));
+
+  /* ---- 多选：Ctrl / Shift 点击 ---- */
+  const clickRow = async (id, modifiers) => {
+    const rect = JSON.parse(await ev(`(() => { const r = document.querySelector('#bookmarkList .bm-row[data-id="${id}"]').getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`));
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { type, x: rect.x, y: rect.y, button: 'left', clickCount: 1, modifiers });
+    }
+    await sleep(150);
+  };
+  await clickRow('b1', 2);   // Ctrl
+  let multi = JSON.parse(await ev(`JSON.stringify({ body: document.body.classList.contains('multi-mode'), bar: !document.getElementById('multiBar').classList.contains('hidden'), selected: document.querySelectorAll('#bookmarkList .multi-selected').length })`));
+  check('Ctrl+点击进入多选并选中该行', multi.body && multi.bar && multi.selected === 1, JSON.stringify(multi));
+  await clickRow('b3', 8);   // Shift
+  multi = JSON.parse(await ev(`JSON.stringify({ selected: document.querySelectorAll('#bookmarkList .multi-selected').length })`));
+  check('Shift+点击按范围多选', multi.selected >= 2, JSON.stringify(multi));
+  await key('Escape');
+  check('Esc 退出多选模式', await ev(`!document.body.classList.contains('multi-mode') && !document.querySelector('#bookmarkList .multi-selected')`));
+  await clickRow('b1', 0);
+  opened = JSON.parse(await ev(`JSON.stringify(window.__opened)`));
+  check('普通点击书签在新标签打开且带 noopener', opened.length === 3 && opened[2][0] === 'https://react.dev/' && opened[2][2] === 'noopener', JSON.stringify(opened.slice(-1)));
+
+  /* ---- 保存后不重复重绘（getTree 计数）---- */
+  await ev(`(() => { document.querySelector('#bookmarkList .bm-row[data-id="b1"]').focus(); })()`);
+  await sleep(120);
+  await key('F2');
+  await ev(`document.getElementById('fldTitle').value = 'React 文档（改）'`);
+  const beforeCalls = await ev(`window.__treeCalls`);
+  await key('Enter');
+  await sleep(950);
+  let calls = await ev(`window.__treeCalls`);
+  check('保存后只重绘一次（忽略自身触发的防抖刷新）', calls - beforeCalls === 1 && await ev(`document.getElementById('modalMask').classList.contains('hidden')`), JSON.stringify({ before: beforeCalls, after: calls }));
+  await ev(`window.__fire('changed', 'b1', { title: '外部改动' })`);
+  await sleep(800);
+  calls = await ev(`window.__treeCalls`);
+  check('外部书签变化仍会自动刷新', calls - beforeCalls === 2, JSON.stringify({ before: beforeCalls, after: calls }));
+
+  /* ---- favicon 隐私：默认零第三方请求 → 占位；开启后才请求 CDN ---- */
+  const cdnReqs = () => requests.filter(u => u.includes('cravatar.cn') || u.includes('icon.horse'));
+  let cdnCount = cdnReqs().length;
+  let placeholders = await ev(`document.querySelectorAll('#bookmarkList .bm-ico-fallback').length`);
+  const imgRows = await ev(`document.querySelectorAll('#bookmarkList .bm-row').length`);
+  check('默认不向第三方 CDN 发 favicon 请求，本地失败显示首字母占位', cdnCount === 0 && placeholders >= imgRows - 1, JSON.stringify({ cdnCount, placeholders, imgRows }));
+  await ev(`window.__setSync({ faviconCdn: true })`);
+  await sleep(900);
+  cdnCount = cdnReqs().length;
+  check('开启在线图标补全后才请求 CDN（仅携带域名）', cdnCount > 0 && cdnReqs().some(u => u.includes('react.dev') || u.includes('four.example')), JSON.stringify({ cdnCount, sample: cdnReqs().slice(-2) }));
+  await ev(`window.__setSync({ faviconCdn: false })`);
+  await sleep(900);
+  const afterOff = cdnReqs().length;
+  await sleep(400);
+  check('关闭后不再新增 CDN 请求并恢复本地占位', cdnReqs().length === afterOff && await ev(`document.querySelectorAll('#bookmarkList .bm-ico-fallback').length`) > 0, JSON.stringify({ before: afterOff, after: cdnReqs().length }));
+
+  /* ---- scroll-snap：宽屏启用、动画期间关闭、窄屏不启用 ---- */
+  await ev(`window.scrollTo(0, 0)`);
+  await sleep(300);
+  let snap = JSON.parse(await ev(`JSON.stringify({ type: getComputedStyle(document.documentElement).scrollSnapType, align: getComputedStyle(document.getElementById('pageWork')).scrollSnapAlign })`));
+  check('宽屏启用 CSS scroll-snap（y + .page start）', (snap.type === 'y' || snap.type === 'y proximity') && snap.align === 'start', JSON.stringify(snap));
+  await ev(`document.querySelector('#pageNav button[data-target="pagePrivate"]').click()`);
+  await sleep(180);
+  let mid = JSON.parse(await ev(`JSON.stringify({ jumping: document.documentElement.classList.contains('js-jump'), type: getComputedStyle(document.documentElement).scrollSnapType, y: window.scrollY, target: document.getElementById('pagePrivate').offsetTop })`));
+  check('翻页动画中临时关闭 snap 并处于两页之间', mid.jumping && mid.type === 'none' && mid.y > 0 && mid.y < mid.target, JSON.stringify(mid));
+  await sleep(850);
+  let after = JSON.parse(await ev(`JSON.stringify({ jumping: document.documentElement.classList.contains('js-jump'), type: getComputedStyle(document.documentElement).scrollSnapType, y: window.scrollY, target: document.getElementById('pagePrivate').offsetTop })`));
+  check('动画结束恢复 snap 并准确落到私人页', !after.jumping && (after.type === 'y' || after.type === 'y proximity') && Math.abs(after.y - after.target) <= 2, JSON.stringify(after));
+  await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 800, deviceScaleFactor: 1, mobile: false });
+  await sleep(300);
+  snap = JSON.parse(await ev(`JSON.stringify({ type: getComputedStyle(document.documentElement).scrollSnapType, align: getComputedStyle(document.getElementById('pageWork')).scrollSnapAlign })`));
+  check('窄屏不启用 CSS scroll-snap', snap.type === 'none', JSON.stringify(snap));
+
+  /* ---- 选项页：默认值 / 校验 / 保存 / 恢复默认 ---- */
+  await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 820, deviceScaleFactor: 1, mobile: false });
+  await send('Page.navigate', { url: `${base}/options-harness.html` });
+  await sleep(800);
+  await waitFor(`!!document.getElementById('form')`, 5000);
+  await sleep(400);
+  const optDefaults = JSON.parse(await ev(`JSON.stringify({ engine: document.getElementById('searchEngine').value, days: document.getElementById('recentDays').value, cdn: document.getElementById('faviconCdn').checked, raw: localStorage.getItem('omo_stub_sync') })`));
+  check('选项页默认值正确且默认不开启在线图标', optDefaults.engine === 'bing' && optDefaults.days === '14' && optDefaults.cdn === false, JSON.stringify(optDefaults));
+  await ev(`(() => { const d = document.getElementById('recentDays'); d.value = '0'; document.getElementById('saveBtn').click(); })()`);
+  await sleep(400);
+  const invalid = JSON.parse(await ev(`JSON.stringify({ status: document.getElementById('status').textContent, sets: window.__storageSets, raw: localStorage.getItem('omo_stub_sync') })`));
+  check('非法天数被拒绝且不写入存储', invalid.sets === 0 && /1[–-]365|天数/.test(invalid.status), JSON.stringify(invalid));
+  await ev(`(() => { document.getElementById('recentDays').value = '7'; document.getElementById('searchEngine').value = 'google'; document.getElementById('faviconCdn').checked = true; document.getElementById('saveBtn').click(); })()`);
+  await sleep(500);
+  const saved = JSON.parse(await ev(`JSON.stringify({ status: document.getElementById('status').textContent, sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
+  check('保存合法设置写入 storage.sync', saved.sets === 1 && saved.raw.recentDays === 7 && saved.raw.searchEngine === 'google' && saved.raw.faviconCdn === true, JSON.stringify(saved));
+  await ev(`document.getElementById('resetBtn').click()`);
+  await sleep(500);
+  const reset = JSON.parse(await ev(`JSON.stringify({ engine: document.getElementById('searchEngine').value, days: document.getElementById('recentDays').value, cdn: document.getElementById('faviconCdn').checked, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
+  check('恢复默认并写回默认值', reset.engine === 'bing' && reset.days === '14' && reset.cdn === false && reset.raw.recentDays === 14 && reset.raw.faviconCdn === false, JSON.stringify(reset));
+
+  check('页面运行期间无未捕获异常', pageErrors.length === 0, pageErrors.slice(0, 2).join(' | '));
+} catch (e) {
+  results.push(false);
+  console.error('FAIL 测试脚本异常：' + (e && e.stack || e));
+} finally {
+  try { send.ws && send.ws.close(); } catch (e) {}
+  try { server.close(); } catch (e) {}
+  try {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
+    else proc.kill('SIGKILL');
+  } catch (e) {}
+  await sleep(400);
+  try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); } catch (e) { /* 临时目录清理失败不影响结果 */ }
+}
+
+const failed = results.filter(x => !x).length;
+console.log(`\n${results.length - failed}/${results.length} 通过`);
+process.exit(failed ? 1 : 0);
