@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-11';
+const BUILD = '20261230-12';
 
 /* ---------- 小工具 ---------- */
 function el(id) { return document.getElementById(id); }
@@ -75,6 +75,8 @@ const WORK_TOOLS = [
 /* ---------- 可配置项（由选项页写入 chrome.storage.sync，这里保留默认值） ----------
  * searchEngine   默认搜索引擎：bing / google / baidu / duckduckgo（搜索框前缀仍可临时切换）
  * recentDays     右侧「最近添加」时间窗（天）
+ * faviconCdn     在线图标补全：本地缓存取不到图标时，是否允许向 cravatar.cn / icon.horse
+ *                发送书签域名来补全图标；默认 false（只显示首字母占位，不外发域名）
  * workFolder     工作页自动同步的收藏夹名称（在浏览器收藏夹里建同名文件夹放常用工具；
  *                找不到时回退到上面的 WORK_TOOLS 固定列表）
  * privateFolder  私人页左侧栏第一块同步的收藏夹名称（找不到时显示提示）
@@ -87,6 +89,7 @@ const WORK_TOOLS = [
 const SETTINGS_DEFAULTS = {
   searchEngine: 'bing',
   recentDays: 14,
+  faviconCdn: false,
   workFolder: '工具A',
   privateFolder: '工具B',
   toolcFolder: '工具C',
@@ -102,6 +105,7 @@ function normalizeSettings(raw) {
   let days = parseInt(s.recentDays, 10);
   if (!isFinite(days) || days < 1) days = SETTINGS_DEFAULTS.recentDays;
   out.recentDays = Math.min(365, days);
+  out.faviconCdn = s.faviconCdn === true;   // 只认显式 true；缺省/非法一律关闭（隐私优先）
   out.workFolder = String(s.workFolder || '').trim() || SETTINGS_DEFAULTS.workFolder;
   out.privateFolder = String(s.privateFolder || '').trim() || SETTINGS_DEFAULTS.privateFolder;
   out.toolcFolder = String(s.toolcFolder || '').trim() || SETTINGS_DEFAULTS.toolcFolder;
@@ -449,11 +453,11 @@ function activateSearchRow(idx) {
   hideSearchPanel();
 }
 
-/* ---------- Favicon 四级降级 ----------
- * 1) 浏览器缓存图标 chrome-extension://<id>/_favicon/
- * 2) 国内 CDN cravatar.cn
- * 3) 海外 CDN icon.horse（cravatar 也取不到时兜底）
- * 4) 域名首字母彩色占位（本地，永远可用） */
+/* ---------- Favicon 降级链路 ----------
+ * 1) 浏览器缓存图标 chrome-extension://<id>/_favicon/（本地，始终启用）
+ * 2) 仅当设置 faviconCdn=true（选项页「在线图标补全」，默认关闭）时：
+ *    国内 CDN cravatar.cn → 海外 CDN icon.horse，请求只带书签域名
+ * 3) 域名首字母彩色占位（本地，永远可用） */
 function faviconSrc(url) {
   const u = new URL(chrome.runtime.getURL('/_favicon/'));
   u.searchParams.set('pageUrl', url);
@@ -467,16 +471,27 @@ const ICON_CDNS = [
   d => 'https://icon.horse/icon/' + encodeURIComponent(d)
 ];
 
+/* 本地与 CDN 都失败（或用户未开启在线图标）时，换成域名首字母彩色占位 */
+function showLetterPlaceholder(img, domain) {
+  const wrap = img.parentElement;
+  if (!wrap) return;
+  const fb = document.createElement('span');
+  fb.className = 'bm-ico-fallback';
+  fb.style.background = colorFor(domain || '?');
+  fb.textContent = (domain[0] || '?').toUpperCase();
+  wrap.replaceChild(fb, img);
+}
+
 function fallbackToCdn(img, url) {
   const domain = hostname(url);
+  // 隐私默认：未开启「在线图标补全」时不向任何第三方 CDN 发请求，直接用本地占位
+  if (!settings.faviconCdn) {
+    showLetterPlaceholder(img, domain);
+    return;
+  }
   const stage = Number(img.dataset.stage || 0);   // 已经失败的 CDN 个数
   if (stage >= ICON_CDNS.length) {
-    const wrap = img.parentElement;
-    const fb = document.createElement('span');
-    fb.className = 'bm-ico-fallback';
-    fb.style.background = colorFor(domain || '?');
-    fb.textContent = (domain[0] || '?').toUpperCase();
-    wrap.replaceChild(fb, img);
+    showLetterPlaceholder(img, domain);
     return;
   }
   img.dataset.stage = String(stage + 1);
@@ -2036,6 +2051,7 @@ if (chrome.storage && chrome.storage.onChanged) {
       renderPrivateFolder();
       renderPrivateFolderC();
       renderRightPanel();
+      renderTree();   // 图标策略（faviconCdn）变化时让书签列表重新取图标
       if (searchState.open) renderSearchPanel();
     });
   });

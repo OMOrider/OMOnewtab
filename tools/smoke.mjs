@@ -233,7 +233,20 @@ t.renderTree(true);
 await tick();
 check('renderTree(true) 重新取树', treeCalls === before + 1, String(treeCalls - before));
 
-// favicon 降级链路：cravatar.cn → icon.horse → 首字母
+// favicon 隐私默认：在线图标补全关闭 → 本地缓存失败直接首字母占位，不做任何 CDN 请求
+check('faviconCdn 默认关闭', t.settings.faviconCdn === false, String(t.settings.faviconCdn));
+{
+  const wrapOff = new FakeEl();
+  const imgOff = new FakeEl('img');
+  imgOff.parentElement = wrapOff;
+  wrapOff.appendChild(imgOff);
+  t.fallbackToCdn(imgOff, 'https://private.example/x');
+  check('关闭时本地失败直接换首字母占位', wrapOff.children[0] && wrapOff.children[0].className === 'bm-ico-fallback' && wrapOff.children[0].textContent === 'P', wrapOff.children[0] && (wrapOff.children[0].className + '/' + wrapOff.children[0].textContent));
+  check('关闭时不向 CDN 发请求', !imgOff.src && (imgOff._listeners.error || []).length === 0, String(imgOff.src));
+}
+
+// favicon 降级链路（仅当用户主动开启「在线图标补全」）：cravatar.cn → icon.horse → 首字母
+t.settings.faviconCdn = true;
 const wrap = new FakeEl();
 const img = new FakeEl('img');
 img.parentElement = wrap;
@@ -246,6 +259,7 @@ check('第二级 icon.horse', String(img.src).includes('icon.horse'), String(img
 check('stage=2', img.dataset.stage === '2', img.dataset.stage);
 img._listeners.error.at(-1)();
 check('第三级换成首字母占位', wrap.children[0] && wrap.children[0].className === 'bm-ico-fallback', wrap.children[0] && wrap.children[0].className);
+t.settings.faviconCdn = false;   // 还原默认，后续默认值断言基于真实默认状态
 
 // —— 时钟：日期跨天前不重绘、隐藏时不更新 ——
 const dateEl = byId.get('date');
@@ -371,8 +385,8 @@ check('位置兜底：第 3 个存在', t.resolveToolFolder('工具C', 2, toolRo
 check('位置兜底：越界返回 null', t.resolveToolFolder('工具D', 3, toolRoot) === null);
 check('空态提示：找到但没书签', t.toolFolderHint('工具B', 1, { title: '空文件夹', children: [] }).includes('还没有书签'));
 check('空态提示：没找到时说明第几个', t.toolFolderHint('工具B', 1, null).includes('第 2 个'));
-check('设置默认值：必应 / 14 天 / auto',
-  t.settings.searchEngine === 'bing' && t.settings.recentDays === 14 && t.settings.toolSource === 'auto',
+check('设置默认值：必应 / 14 天 / 在线图标关闭 / auto',
+  t.settings.searchEngine === 'bing' && t.settings.recentDays === 14 && t.settings.faviconCdn === false && t.settings.toolSource === 'auto',
   JSON.stringify(t.settings));
 check('私人页两块标题可写入真实文件夹名', /id="privateToolsCTitle"/.test(html) && /privateToolsTitle/.test(html));
 
@@ -602,26 +616,32 @@ check('manifest 声明 storage 权限与 options_ui',
   Array.isArray(manifest.permissions) && manifest.permissions.includes('storage')
   && manifest.options_ui && manifest.options_ui.page === 'options.html');
 check('选项页含全部配置项',
-  ['searchEngine', 'recentDays', 'toolSource', 'workFolder', 'privateFolder', 'toolcFolder'].every(id => new RegExp('id="' + id + '"').test(optionsHtml)));
+  ['searchEngine', 'recentDays', 'faviconCdn', 'toolSource', 'workFolder', 'privateFolder', 'toolcFolder'].every(id => new RegExp('id="' + id + '"').test(optionsHtml)));
+check('选项页把在线图标保存为布尔值', /faviconCdn:\s*\$\('faviconCdn'\)\.checked/.test(optionsJs) && /faviconCdn\s*=\s*s\.faviconCdn === true/.test(optionsJs));
 check('选项页只加载外部脚本（无内联脚本）',
   /<script src="options\.js"><\/script>/.test(optionsHtml) && !/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/.test(optionsHtml));
 check('选项页读写 chrome.storage.sync', /chrome\.storage\.sync\.get/.test(optionsJs) && /chrome\.storage\.sync\.set/.test(optionsJs));
-const norm = t.normalizeSettings({ searchEngine: 'xxx', recentDays: '999', toolSource: 'bad', workFolder: '  ', privateFolder: '我的B' });
+const norm = t.normalizeSettings({ searchEngine: 'xxx', recentDays: '999', faviconCdn: 'yes', toolSource: 'bad', workFolder: '  ', privateFolder: '我的B' });
 check('非法设置回退默认、天数钳制到 365',
   norm.searchEngine === 'bing' && norm.recentDays === 365 && norm.toolSource === 'auto'
-  && norm.workFolder === '工具A' && norm.privateFolder === '我的B', JSON.stringify(norm));
+  && norm.workFolder === '工具A' && norm.privateFolder === '我的B' && norm.faviconCdn === false, JSON.stringify(norm));
+check('faviconCdn 只认显式 true', t.normalizeSettings({ faviconCdn: true }).faviconCdn === true && t.normalizeSettings({}).faviconCdn === false);
 check('非数字天数回退默认 14', t.normalizeSettings({ recentDays: 'abc' }).recentDays === 14);
 check('天数小于 1 回退默认 14', t.normalizeSettings({ recentDays: 0 }).recentDays === 14);
 
 syncValues.searchEngine = 'baidu';
 syncValues.recentDays = 7;
+syncValues.faviconCdn = true;
 syncValues.toolSource = 'name';
 syncValues.workFolder = '我的工作';
+const treeCallsBeforeChange = treeCalls;
 storageChangeListeners.forEach(fn => fn({ recentDays: { newValue: 7 } }, 'sync'));
 await tick(); await tick(); await tick();
 check('storage.onChanged 后设置即时生效',
   t.settings.searchEngine === 'baidu' && t.settings.recentDays === 7
+  && t.settings.faviconCdn === true
   && t.settings.workFolder === '我的工作' && t.settings.toolSource === 'name', JSON.stringify(t.settings));
+check('设置变化会重绘书签列表（图标策略即时生效）', treeCalls === treeCallsBeforeChange + 1, String(treeCalls - treeCallsBeforeChange));
 check('最近添加渲染使用设置的天数', /Date\.now\(\) - settings\.recentDays \* 24 \* 3600 \* 1000/.test(code) && /settings\.recentDays \+ ' 天暂无收藏/.test(code));
 check('默认搜索引擎按设置生效（无前缀走百度）', t.parseSearchQuery('hello').engine === 'baidu', t.parseSearchQuery('hello').engine);
 check('显式前缀仍优先于默认引擎', t.parseSearchQuery('g hello').engine === 'google');

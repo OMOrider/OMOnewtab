@@ -6,6 +6,7 @@
 const DEFAULTS = {
   searchEngine: 'bing',
   recentDays: 14,
+  faviconCdn: false,
   workFolder: '工具A',
   privateFolder: '工具B',
   toolcFolder: '工具C',
@@ -24,6 +25,7 @@ function normalize(raw) {
   let days = parseInt(s.recentDays, 10);
   if (!isFinite(days) || days < 1) days = DEFAULTS.recentDays;
   out.recentDays = Math.min(365, days);
+  out.faviconCdn = s.faviconCdn === true;
   out.workFolder = String(s.workFolder || '').trim() || DEFAULTS.workFolder;
   out.privateFolder = String(s.privateFolder || '').trim() || DEFAULTS.privateFolder;
   out.toolcFolder = String(s.toolcFolder || '').trim() || DEFAULTS.toolcFolder;
@@ -34,6 +36,7 @@ function normalize(raw) {
 function fill(s) {
   $('searchEngine').value = s.searchEngine;
   $('recentDays').value = s.recentDays;
+  $('faviconCdn').checked = !!s.faviconCdn;
   $('toolSource').value = s.toolSource;
   $('workFolder').value = s.workFolder;
   $('privateFolder').value = s.privateFolder;
@@ -83,6 +86,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const s = normalize({
       searchEngine: $('searchEngine').value,
       recentDays: daysRaw,
+      faviconCdn: $('faviconCdn').checked,
       toolSource: $('toolSource').value,
       workFolder: $('workFolder').value,
       privateFolder: $('privateFolder').value,
