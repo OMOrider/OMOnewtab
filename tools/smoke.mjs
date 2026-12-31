@@ -477,42 +477,6 @@ check('工具B 面板已渲染', byId.get('privateTools').children.length > 0, S
   check('其他标签页切换表/里模式时当前页跟随更新', t.getPrivateMode() === 'surface' && toggle.getAttribute('aria-pressed') === 'false' && !toggle.classList.contains('is-inner') && byId.get('privateToolsTitle').textContent === '工具B');
   check('表/里模式非法值回退表模式', t.normalizePrivateMode('inner') === 'inner' && t.normalizePrivateMode('bogus') === 'surface' && t.normalizePrivateMode(undefined) === 'surface');
 }
-{
-  const info = t.parseNgaBookmarkUrl('https://bbs.nga.cn/read.php?tid=48137281&pid=9&page=2');
-  check('NGA 书签链接识别：tid / pid / page',
-    !!info && info.tid === '48137281' && info.pid === '9' && info.page === '2');
-  check('非 NGA 域名、非帖子链接、非数字 tid 不识别',
-    t.parseNgaBookmarkUrl('https://bbs.nga.cn/thread.php?tid=1') === null
-    && t.parseNgaBookmarkUrl('https://example.com/read.php?tid=1') === null
-    && t.parseNgaBookmarkUrl('https://bbs.nga.cn/read.php?tid=abc') === null);
-  check('通用占位标题识别（工作簿 / 空 / 无标题 / Untitled）',
-    t.isGenericBookmarkTitle('工作簿') && t.isGenericBookmarkTitle('') && t.isGenericBookmarkTitle('无标题') && t.isGenericBookmarkTitle('Untitled') && !t.isGenericBookmarkTitle('我的帖子'));
-  check('离线信息行显示 tid / pid / 页码',
-    t.ngaOfflineLabel('https://bbs.nga.cn/read.php?tid=48137281') === 'NGA · tid 48137281'
-    && t.ngaOfflineLabel('https://bbs.nga.cn/read.php?tid=48137281&page=2') === 'NGA · tid 48137281 · 第 2 页'
-    && t.ngaOfflineLabel('https://bbs.nga.cn/read.php?tid=48137281&pid=9') === 'NGA · tid 48137281 · pid 9');
-  check('NGA 页面标题清洗：解码实体并去掉站点后缀',
-    t.cleanNgaTitle(' &#22791;&#32771;&#35752;&#35770; - NGA&#29609;&#23478;&#31038;&#21306; ') === '备考讨论'
-    && t.cleanNgaTitle('标题 - NGA') === '标题'
-    && t.cleanNgaTitle('标题 | 艾泽拉斯国家地理论坛') === '标题');
-  localValues[t.NGA_TITLES_KEY] = { '48137281': { title: '&amp;真实标题 - NGA玩家社区', fetchedAt: 1 } };
-  await t.loadNgaTitles();
-  const generic = { title: '工作簿', url: 'https://bbs.nga.cn/read.php?tid=48137281' };
-  const normal = { title: '保留我自己的名字', url: 'https://bbs.nga.cn/read.php?tid=48137281' };
-  check('有缓存时：通用标题显示真实标题，普通标题保持原样；domain 行显示 tid',
-    t.bookmarkDisplayTitle(generic) === '&真实标题' && t.bookmarkDomainLabel(generic) === 'NGA · tid 48137281'
-    && t.bookmarkDisplayTitle(normal) === '保留我自己的名字'
-    && t.bookmarkDisplayTitle({ title: '工作簿', url: 'https://bbs.nga.cn/read.php?tid=999' }) === '工作簿');
-  check('NGA 标题缓存读取自 chrome.storage.local',
-    !!localValues[t.NGA_TITLES_KEY] && t.getNgaTitles()['48137281'] && t.getNgaTitles()['48137281'].title === '&真实标题');
-  check('manifest 只新增 NGA 域名的 host_permissions，并包含补全按钮与写回开关',
-    JSON.stringify(manifest.host_permissions) === JSON.stringify(['https://bbs.nga.cn/*', 'https://ngabbs.com/*', 'https://bbs.ngacn.cc/*', 'https://nga.178.com/*'])
-    && /id="btnNgaTitles"/.test(html) && /id="setNgaTitleWriteBack"/.test(html)
-    && /id="ngaTitleWriteBack"/.test(optionsHtml));
-  delete localValues[t.NGA_TITLES_KEY];
-  await t.loadNgaTitles();
-}
-
 // —— renderTree 的 force 语义 ——
 const before = treeCalls;
 t.renderTree(false);
@@ -1025,7 +989,7 @@ check('manifest 声明 storage 权限与 options_ui',
   Array.isArray(manifest.permissions) && manifest.permissions.includes('storage')
   && manifest.options_ui && manifest.options_ui.page === 'options.html');
 check('选项页含全部配置项',
-  ['searchBookmarks', 'faviconCdn', 'ngaTitleWriteBack', 'toolSource', 'workFolder', 'surfaceFolder', 'innerFolder'].every(id => new RegExp('id="' + id + '"').test(optionsHtml))
+  ['searchBookmarks', 'faviconCdn', 'toolSource', 'workFolder', 'surfaceFolder', 'innerFolder'].every(id => new RegExp('id="' + id + '"').test(optionsHtml))
   && !/searchEngine|默认搜索引擎|前缀/.test(optionsHtml + optionsJs)
   && !/id="recentDays"|最近添加/.test(optionsHtml));
 check('选项页工具文件夹也是下拉选择',
@@ -1104,7 +1068,7 @@ filed('setInnerFolder').value = '书签栏';
   submitSettings();
   await tick(); await tick(); await tick();
   check('保存设置：写入 chrome.storage.sync 且只写一次干净对象',
-JSON.stringify(syncValues) === JSON.stringify({ faviconCdn: true, searchBookmarks: false, workFolder: '目录', surfaceFolder: '其他书签', innerFolder: '书签栏', toolSource: 'name', ngaTitleWriteBack: false })
+JSON.stringify(syncValues) === JSON.stringify({ faviconCdn: true, searchBookmarks: false, workFolder: '目录', surfaceFolder: '其他书签', innerFolder: '书签栏', toolSource: 'name' })
     && !('recentDays' in syncValues) && !('searchEngine' in syncValues),
     JSON.stringify(syncValues));
   check('保存设置：就地更新 settings 并即时生效',

@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261231-19';
+const BUILD = '20261231-20';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINE_NAME, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -15,7 +15,6 @@ import { faviconSrc, showLetterPlaceholder, fallbackToCdn } from './src/favicon.
 import { countBookmarks, isRootId, collectAllBookmarks, collectFolderChoices, findParent, snapshotNode, restoreNode, findNodeById, nodeContainsId } from './src/bookmark-utils.js';
 import { ROVING_SEL, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem } from './src/roving.js';
 import { createWorkBoard } from './src/work-board.js';
-import { parseNgaBookmarkUrl, isGenericBookmarkTitle, ngaOfflineLabel, cleanNgaTitle } from './src/nga.js';
 
 /* ---------- 小工具 ---------- */
 
@@ -57,142 +56,12 @@ function updateClock() {
 /* 候选数据：书签（含文件夹路径）+ 工具 A/B/C（与各面板同一套解析规则），按 URL 去重（书签优先） */
 let searchIndexCache = null;   // { tree, items }：按书签树引用缓存，force 刷新后树对象变化会自动重建
 
-/* ---------- NGA 书签标题补全：离线 tid 区分 + 在线取真实标题并缓存在本机 ---------- */
-const NGA_TITLES_KEY = 'omo_nga_titles';
-let ngaTitles = {};            // { [tid]: { title, fetchedAt } }
-let ngaFetching = false;
-let ngaProgress = { done: 0, total: 0 };
-
-function normalizeNgaTitles(raw) {
-  const out = {};
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-    for (const tid of Object.keys(raw)) {
-      if (!/^\d+$/.test(tid)) continue;
-      const item = raw[tid];
-      const title = item && typeof item.title === 'string' ? cleanNgaTitle(item.title) : '';
-      if (title && !isGenericBookmarkTitle(title)) out[tid] = { title: title, fetchedAt: Number(item.fetchedAt) || 0 };
-    }
-  }
-  return out;
-}
-
-async function loadNgaTitles() {
-  try {
-    if (chrome.storage && chrome.storage.local) {
-      const got = await chrome.storage.local.get(NGA_TITLES_KEY);
-      ngaTitles = normalizeNgaTitles(got && got[NGA_TITLES_KEY]);
-    }
-  } catch (e) { /* 读取失败：保持空缓存，离线 tid 仍可用 */ }
-  return ngaTitles;
-}
-
-async function saveNgaTitles() {
-  try {
-    if (chrome.storage && chrome.storage.local) await chrome.storage.local.set({ [NGA_TITLES_KEY]: ngaTitles });
-  } catch (e) { /* 写入失败：本次页面内仍显示已取到的标题 */ }
-}
-
-function ngaCachedTitle(url) {
-  const info = parseNgaBookmarkUrl(url);
-  if (!info) return '';
-  const item = ngaTitles[info.tid];
-  return item && item.title ? item.title : '';
-}
-
 function bookmarkDisplayTitle(node) {
-  const cached = ngaCachedTitle(node.url);
-  if (cached && isGenericBookmarkTitle(node.title)) return cached;
   return node.title || hostname(node.url) || node.url;
 }
 
 function bookmarkDomainLabel(node) {
-  const nga = ngaOfflineLabel(node.url);
-  return nga || hostname(node.url);
-}
-
-function ngaBookmarksNeedingTitle() {
-  return allBookmarks().filter(n => parseNgaBookmarkUrl(n.url) && isGenericBookmarkTitle(n.title));
-}
-
-function updateNgaButton() {
-  const btn = el('btnNgaTitles');
-  if (!btn) return;
-  const list = ngaBookmarksNeedingTitle();
-  if (!list.length) { btn.classList.add('hidden'); return; }
-  btn.classList.remove('hidden');
-  if (ngaFetching) {
-    btn.disabled = true;
-    btn.textContent = ngaProgress.total ? '补全中 ' + ngaProgress.done + '/' + ngaProgress.total : '补全中…';
-  } else {
-    btn.disabled = false;
-    btn.textContent = '补全 NGA 标题';
-  }
-}
-
-async function fetchNgaThreadTitle(tid) {
-  if (typeof fetch !== 'function') throw new Error('fetch 不可用');
-  const res = await fetch('https://bbs.nga.cn/read.php?tid=' + encodeURIComponent(tid), {
-    method: 'GET',
-    credentials: 'include',   // 复用浏览器里已登录的 NGA 会话；游客会被 NGA 拒绝
-    redirect: 'follow',
-    headers: { 'Accept': 'text/html,application/xhtml+xml' }
-  });
-  if (!res || res.ok === false) throw new Error('HTTP ' + ((res && res.status) || '错误'));
-  const buf = await res.arrayBuffer();
-  let html = '';
-  try { html = new TextDecoder('gbk').decode(buf); } catch (e) { html = new TextDecoder('utf-8').decode(buf); }
-  const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  const title = cleanNgaTitle(m ? m[1] : '');
-  if (!title || isGenericBookmarkTitle(title) || /游客不能直接访问|不能直接访问|Just a moment|Forbidden|安全验证/i.test(title)) {
-    throw new Error('未取到可用标题');
-  }
-  return title;
-}
-
-async function completeNgaTitles() {
-  if (ngaFetching) return;
-  const list = ngaBookmarksNeedingTitle();
-  if (!list.length) { showToast('没有需要补全标题的 NGA 书签'); return; }
-  const writeBack = settings.ngaTitleWriteBack === true;
-  const targets = list.filter(b => !ngaCachedTitle(b.url) || writeBack);
-  if (!targets.length) { showToast('NGA 标题已补全'); return; }
-  ngaFetching = true;
-  ngaProgress = { done: 0, total: targets.length };
-  updateNgaButton();
-  let ok = 0, fail = 0, wrote = 0;
-  for (let i = 0; i < targets.length; i++) {
-    const b = targets[i];
-    const info = parseNgaBookmarkUrl(b.url);
-    try {
-      if (!info) throw new Error('无法识别 NGA 帖子链接');
-      let title = ngaCachedTitle(b.url);
-      if (!title) {
-        title = await fetchNgaThreadTitle(info.tid);
-        if (!title) throw new Error('标题为空');
-        ngaTitles[info.tid] = { title: title, fetchedAt: Date.now() };
-        ok++;
-        await saveNgaTitles();
-      }
-      if (writeBack && chrome.bookmarks && typeof chrome.bookmarks.update === 'function') {
-        try { await chrome.bookmarks.update(String(b.id), { title: title }); wrote++; } catch (e) { /* 写回失败不影响缓存显示 */ }
-      }
-    } catch (err) {
-      fail++;
-    }
-    ngaProgress.done = i + 1;
-    updateNgaButton();
-    if (i < targets.length - 1) await new Promise(r => setTimeout(r, 300));   // 放慢节奏，避免连续请求
-  }
-  ngaFetching = false;
-  ngaProgress = { done: 0, total: 0 };
-  updateNgaButton();
-  searchIndexCache = null;
-  renderTree();
-  renderPrivateFolder();
-  if (searchState.open) renderSearchPanel();
-  if (fail) showToast('NGA 标题补全：成功 ' + ok + ' 个，失败 ' + fail + ' 个（可能未登录 NGA 或站点限制）', { type: 'error' });
-  else if (ok === 0 && wrote > 0) showToast('已把 ' + wrote + ' 个 NGA 标题写回书签');
-  else showToast('已补全 ' + ok + ' 个 NGA 标题' + (wrote ? '，并写回 ' + wrote + ' 个书签' : ''));
+  return hostname(node.url);
 }
 
 function toolPagesForSearch() {
@@ -868,7 +737,6 @@ function renderTree(force) {
   list.scrollTop = keepScroll;         // 重建后还原，避免列表跳回顶部
   applyRovingTabindex();               // 整张列表只留一个 Tab 停靠点（优先回到上次聚焦的行）
   el('emptyHint').classList.toggle('hidden', total > 0);
-  updateNgaButton();
   }).catch(err => {
     el('bookmarkList').innerHTML = '<div class="empty-hint">读取收藏失败：' + esc(err.message) + '</div>';
   });
@@ -1229,7 +1097,6 @@ let settingsOpener = null;
 function fillSettingsForm(s) {
   el('setFaviconCdn').checked = !!s.faviconCdn;
   el('setSearchBookmarks').checked = s.searchBookmarks !== false;
-  el('setNgaTitleWriteBack').checked = s.ngaTitleWriteBack === true;
   el('setToolSource').value = s.toolSource;
   fillFolderSelect('setWorkFolder', s.workFolder);
   fillFolderSelect('setSurfaceFolder', s.surfaceFolder);
@@ -1310,7 +1177,6 @@ async function saveSettings() {
   const next = normalizeSettings({
     faviconCdn: el('setFaviconCdn').checked === true,
     searchBookmarks: el('setSearchBookmarks').checked === true,
-    ngaTitleWriteBack: el('setNgaTitleWriteBack').checked === true,
     toolSource: el('setToolSource').value,
     workFolder: workFolder,
     surfaceFolder: surfaceFolder,
@@ -1863,7 +1729,6 @@ function bindEvents() {
 
   el('btnNew').addEventListener('click', () => openNew(null));   // 新建文件夹
   el('btnView').addEventListener('click', toggleViewMode);       // 分组/平铺切换
-  el('btnNgaTitles').addEventListener('click', completeNgaTitles);   // 批量补全标题为「工作簿」的 NGA 书签标题
   el('sortSel').addEventListener('change', e => setSortMode(/** @type {HTMLSelectElement} */ (e.target).value));   // 平铺排序
 
   el('btnSave').addEventListener('click', saveModal);
@@ -2139,8 +2004,8 @@ el('search').focus();          // 首页（第一页）默认聚焦搜索框，�
 updateViewBtn();              // 启动时按记忆的模式更新切换按钮文字
 setupPageNav();
 workBoard.init();             // 工作页便签洞洞板：异步读取 chrome.storage.local，不阻塞首页
-// 先读取设置（chrome.storage.sync）、私人页表/里模式与 NGA 标题缓存（chrome.storage.local），再渲染各面板
-Promise.all([loadSettings(), loadPrivateMode(), loadNgaTitles()]).then(() => {
+// 先读取设置（chrome.storage.sync）与私人页表/里模式（chrome.storage.local），再渲染各面板
+Promise.all([loadSettings(), loadPrivateMode()]).then(() => {
   renderWorkFolder();
   renderPrivateFolder();
   renderTree();
@@ -2148,16 +2013,6 @@ Promise.all([loadSettings(), loadPrivateMode(), loadNgaTitles()]).then(() => {
 // 选项页改了设置：已打开的新标签页即时应用
 if (chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes && changes[NGA_TITLES_KEY]) {
-      const nextTitles = normalizeNgaTitles(changes[NGA_TITLES_KEY].newValue);
-      if (JSON.stringify(nextTitles) === JSON.stringify(ngaTitles)) return;   // 本页自己写入触发的变更，无需重绘
-      ngaTitles = nextTitles;
-      searchIndexCache = null;
-      renderTree();
-      renderPrivateFolder();
-      if (searchState.open) renderSearchPanel();
-      return;
-    }
     if (area === 'local' && changes && changes[PRIVATE_MODE_KEY]) {
       // 另一个新标签页切换了表/里模式：当前页同步跟随（本页自己的写入因值相同不会重绘）
       const next = normalizePrivateMode(changes[PRIVATE_MODE_KEY].newValue);
@@ -2190,4 +2045,4 @@ console.log('[OMOnewtab] build', BUILD);
 
 
 /* 仅测试使用：tools/smoke.mjs 通过动态 import 读取这些内部引用 */
-export const __test = { BUILD, PAGES, currentPage, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings, PRIVATE_MODE_KEY, PRIVATE_MODE_DEFAULT, normalizePrivateMode, loadPrivateMode, setPrivateMode, getPrivateMode: () => privateMode, renderPrivateFolder, NGA_TITLES_KEY, normalizeNgaTitles, loadNgaTitles, saveNgaTitles, ngaCachedTitle, bookmarkDisplayTitle, bookmarkDomainLabel, ngaBookmarksNeedingTitle, updateNgaButton, fetchNgaThreadTitle, completeNgaTitles, getNgaTitles: () => ngaTitles, parseNgaBookmarkUrl, isGenericBookmarkTitle, ngaOfflineLabel, cleanNgaTitle, ALL_FOLDERS, favSelectedFolderId, bookmarksUnder, renderFolderTree, selectFolderView, getFavSelectedFolder: () => favSelectedFolderId, workBoard };
+export const __test = { BUILD, PAGES, currentPage, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings, PRIVATE_MODE_KEY, PRIVATE_MODE_DEFAULT, normalizePrivateMode, loadPrivateMode, setPrivateMode, getPrivateMode: () => privateMode, renderPrivateFolder, ALL_FOLDERS, favSelectedFolderId, bookmarksUnder, renderFolderTree, selectFolderView, getFavSelectedFolder: () => favSelectedFolderId, workBoard };

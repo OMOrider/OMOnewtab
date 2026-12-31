@@ -20,7 +20,6 @@ OMOnewtab/
 │   ├── roving.js       # 列表 roving tabindex 键盘导航
 │   ├── work-board-model.js # 工作页便签纯数据模型（清洗、坐标换算、配额）
 │   ├── work-board.js   # 工作页便签洞洞板（chrome.storage.local、拖动、缩放、编辑、连线/图钉、同步、撤销、本机 JSON 导出/导入）
-│   ├── nga.js          # NGA 书签链接解析、通用标题判定、tid 标签与页面标题清洗
 │   └── globals.d.ts    # 页面级类型声明
 ├── style.css           # 全部样式
 ├── options.html        # 选项页（设置界面）

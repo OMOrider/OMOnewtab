@@ -7,8 +7,7 @@
  *   workFolder: string,
  *   surfaceFolder: string,
  *   innerFolder: string,
- *   toolSource: string,
- *   ngaTitleWriteBack: boolean
+ *   toolSource: string
  * }} Settings
  */
 
@@ -20,7 +19,6 @@
  *                找不到时回退到上面的 WORK_TOOLS 固定列表）
  * surfaceFolder  私人页「表模式」显示的收藏夹名称（找不到时显示提示）
  * innerFolder    私人页「里模式」显示的收藏夹名称（找不到时显示提示）
- * ngaTitleWriteBack 补全 NGA 标题后是否把真实标题写回浏览器书签（默认只在本扩展内显示并缓存）
  * toolSource     工具来源策略：
  *                'auto'     —— 先按名字找，找不到再取书签栏里第 1/2/3 个「有书签」的文件夹
  *                'name'     —— 只按名字找（找不到就回退：工作页用内置列表，私人页显示提示）
@@ -33,8 +31,7 @@ export const SETTINGS_DEFAULTS = {
   workFolder: '工具A',
   surfaceFolder: '工具B',
   innerFolder: '工具C',
-  toolSource: 'auto',
-  ngaTitleWriteBack: false
+  toolSource: 'auto'
 };
 /** @type {Settings} */
 export const settings = Object.assign({}, SETTINGS_DEFAULTS);
@@ -54,7 +51,6 @@ export function normalizeSettings(raw) {
   out.surfaceFolder = String(s.surfaceFolder || '').trim() || SETTINGS_DEFAULTS.surfaceFolder;
   out.innerFolder = String(s.innerFolder || '').trim() || SETTINGS_DEFAULTS.innerFolder;
   out.toolSource = ['auto', 'name', 'position'].indexOf(s.toolSource) >= 0 ? s.toolSource : SETTINGS_DEFAULTS.toolSource;
-  out.ngaTitleWriteBack = s.ngaTitleWriteBack === true;   // 默认只读显示，不擅自改写书签
   return /** @type {Settings} */ (out);
 }
 
