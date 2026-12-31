@@ -5,6 +5,7 @@
 
 const DEFAULTS = {
   faviconCdn: false,
+  searchBookmarks: true,
   workFolder: '工具A',
   privateFolder: '工具B',
   toolcFolder: '工具C',
@@ -21,6 +22,7 @@ function normalize(raw) {
   const s = Object.assign({}, DEFAULTS, raw || {});
   const out = {};
   out.faviconCdn = s.faviconCdn === true;
+  out.searchBookmarks = s.searchBookmarks !== false;
   out.workFolder = String(s.workFolder || '').trim() || DEFAULTS.workFolder;
   out.privateFolder = String(s.privateFolder || '').trim() || DEFAULTS.privateFolder;
   out.toolcFolder = String(s.toolcFolder || '').trim() || DEFAULTS.toolcFolder;
@@ -30,6 +32,7 @@ function normalize(raw) {
 
 function fill(s) {
   $('faviconCdn').checked = !!s.faviconCdn;
+  $('searchBookmarks').checked = s.searchBookmarks !== false;
   $('toolSource').value = s.toolSource;
   fillFolderSelect('workFolder', s.workFolder);
   fillFolderSelect('privateFolder', s.privateFolder);
@@ -119,6 +122,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const s = normalize({
       faviconCdn: $('faviconCdn').checked,
+      searchBookmarks: $('searchBookmarks').checked,
       toolSource: $('toolSource').value,
       workFolder: $('workFolder').value,
       privateFolder: $('privateFolder').value,

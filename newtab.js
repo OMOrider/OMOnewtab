@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-30';
+const BUILD = '20261230-31';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINE_NAME, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -205,7 +205,7 @@ function renderSearchPanel() {
   if (parsed.text) {
     if (parsed.openUrl) rows.push({ type: 'open', url: parsed.openUrl });
     const key = parsed.keyword;
-    if (key) {
+    if (key && settings.searchBookmarks !== false) {
       rankCandidates(buildSearchCandidates(), key).forEach(item => rows.push({ type: 'item', item: item }));
     }
     const kw = key || parsed.text;
@@ -951,6 +951,7 @@ let settingsOpener = null;
 /** @param {any} s */
 function fillSettingsForm(s) {
   el('setFaviconCdn').checked = !!s.faviconCdn;
+  el('setSearchBookmarks').checked = s.searchBookmarks !== false;
   el('setToolSource').value = s.toolSource;
   fillFolderSelect('setWorkFolder', s.workFolder);
   fillFolderSelect('setPrivateFolder', s.privateFolder);
@@ -990,7 +991,7 @@ function openSettings() {
   fillSettingsForm(normalizeSettings(settings));
   setSettingsError('');
   el('settingsMask').classList.remove('hidden');
-  el('setToolSource').focus();
+  el('setSearchBookmarks').focus();
   loadTree().then(() => {
     if (!el('settingsMask').classList.contains('hidden')) refreshFolderSelects();
   });
@@ -1031,6 +1032,7 @@ async function saveSettings() {
   }
   const next = normalizeSettings({
     faviconCdn: el('setFaviconCdn').checked === true,
+    searchBookmarks: el('setSearchBookmarks').checked === true,
     toolSource: el('setToolSource').value,
     workFolder: workFolder,
     privateFolder: privateFolder,

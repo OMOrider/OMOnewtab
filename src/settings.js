@@ -3,6 +3,7 @@
 /**
  * @typedef {{
  *   faviconCdn: boolean,
+ *   searchBookmarks: boolean,
  *   workFolder: string,
  *   privateFolder: string,
  *   toolcFolder: string,
@@ -13,6 +14,7 @@
 /* ---------- 可配置项（由选项页写入 chrome.storage.sync，这里保留默认值） ----------
  * faviconCdn     在线图标补全：本地缓存取不到图标时，是否允许向 cravatar.cn / icon.horse
  *                发送书签域名来补全图标；默认 false（只显示首字母占位，不外发域名）
+ * searchBookmarks 搜索时显示收藏内容：输入关键词时是否显示本地书签/工具候选；默认 true
  * workFolder     工作页自动同步的收藏夹名称（在浏览器收藏夹里建同名文件夹放常用工具；
  *                找不到时回退到上面的 WORK_TOOLS 固定列表）
  * privateFolder  私人页左侧栏第一块同步的收藏夹名称（找不到时显示提示）
@@ -25,6 +27,7 @@
 /** @type {Settings} */
 export const SETTINGS_DEFAULTS = {
   faviconCdn: false,
+  searchBookmarks: true,
   workFolder: '工具A',
   privateFolder: '工具B',
   toolcFolder: '工具C',
@@ -43,6 +46,7 @@ export function normalizeSettings(raw) {
   /** @type {Partial<Settings>} */
   const out = {};
   out.faviconCdn = s.faviconCdn === true;   // 只认显式 true；缺省/非法一律关闭（隐私优先）
+  out.searchBookmarks = s.searchBookmarks !== false;   // 默认开启；只认显式 false 关闭
   out.workFolder = String(s.workFolder || '').trim() || SETTINGS_DEFAULTS.workFolder;
   out.privateFolder = String(s.privateFolder || '').trim() || SETTINGS_DEFAULTS.privateFolder;
   out.toolcFolder = String(s.toolcFolder || '').trim() || SETTINGS_DEFAULTS.toolcFolder;
