@@ -1522,41 +1522,43 @@ body.modal-open { overflow: hidden; }
   min-height: 0;
 }
 
-/* 表 / 里模式开关：收进文件夹标题行右侧，只留两个低对比度的小字，不做醒目胶囊按钮 */
-.private-mode-switch {
+/* 表 / 里模式开关：标题行右侧一个几乎看不见的小圆点（空心=表，实心=里），点击切换 */
+.private-mode-toggle {
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
   display: inline-flex;
   align-items: center;
-  gap: 1px;
+  justify-content: center;
   flex-shrink: 0;
-  margin-left: auto;
-}
-.private-mode-btn {
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-sub);
-  font-family: var(--font-ui);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-  opacity: 0.45;
   cursor: pointer;
-  transition: opacity .14s ease, background .14s ease, color .14s ease;
+  opacity: 0.22;
+  transition: opacity .16s ease;
 }
-.private-mode-btn:hover { opacity: 0.9; }
-.private-mode-btn.is-active,
-.private-mode-btn[aria-pressed="true"] {
-  color: var(--text);
-  background: rgba(0, 0, 0, 0.035);
-  opacity: 0.78;
-}
-.private-mode-btn:focus-visible {
+.private-mode-toggle:hover { opacity: 0.55; }
+.private-mode-toggle.is-inner { opacity: 0.34; }
+.private-mode-toggle:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 1px;
   opacity: 1;
+}
+.private-mode-dot {
+  width: 5px;
+  height: 5px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  color: var(--text-sub);
+  background: transparent;
+  transition: background .16s ease;
+}
+.private-mode-toggle[aria-pressed="true"] .private-mode-dot,
+.private-mode-toggle.is-inner .private-mode-dot {
+  background: currentColor;
 }
 
 /* 当前模式的文件夹面板：占满剩余高度，内容超出时面板内滚动 */

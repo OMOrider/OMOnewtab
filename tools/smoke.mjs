@@ -458,23 +458,23 @@ check('启动 getTree 次数 = 1', treeCalls === 1, String(treeCalls));
 check('工具A 面板已渲染', byId.get('workTools').children.length > 0, String(byId.get('workTools').children.length));
 check('工具B 面板已渲染', byId.get('privateTools').children.length > 0, String(byId.get('privateTools').children.length));
 {
-  const surf = byId.get('privateModeSurface');
-  const inn = byId.get('privateModeInner');
-  check('私人页默认表模式：表按钮按下、面板标题指向表模式文件夹',
-    t.getPrivateMode() === 'surface' && surf.getAttribute('aria-pressed') === 'true' && inn.getAttribute('aria-pressed') === 'false'
-    && surf.classList.contains('is-active') && !inn.classList.contains('is-active')
+  const toggle = byId.get('privateModeToggle');
+  check('私人页默认表模式：隐藏开关为空心（aria-pressed=false）、面板标题指向表模式文件夹',
+    t.getPrivateMode() === 'surface' && toggle.getAttribute('aria-pressed') === 'false'
+    && toggle.getAttribute('aria-label') === '切换到里模式' && !toggle.classList.contains('is-inner')
     && byId.get('privateToolsTitle').textContent === '工具B', byId.get('privateToolsTitle').textContent);
   await t.setPrivateMode('inner');
-  check('切到里模式：写入 chrome.storage.local 并即时切换文件夹标题',
+  check('切到里模式：写入 chrome.storage.local、开关变实心并即时切换文件夹标题',
     t.getPrivateMode() === 'inner' && localValues[t.PRIVATE_MODE_KEY] === 'inner'
-    && surf.getAttribute('aria-pressed') === 'false' && inn.getAttribute('aria-pressed') === 'true'
+    && toggle.getAttribute('aria-pressed') === 'true' && toggle.getAttribute('aria-label') === '切换到表模式'
+    && toggle.classList.contains('is-inner')
     && byId.get('privateToolsTitle').textContent === '工具C', byId.get('privateToolsTitle').textContent);
   await t.loadPrivateMode();
-  check('重新打开页面（loadPrivateMode）读回上次选择的里模式', t.getPrivateMode() === 'inner' && inn.getAttribute('aria-pressed') === 'true');
+  check('重新打开页面（loadPrivateMode）读回上次选择的里模式', t.getPrivateMode() === 'inner' && toggle.getAttribute('aria-pressed') === 'true' && toggle.classList.contains('is-inner'));
   localValues[t.PRIVATE_MODE_KEY] = 'surface';
   storageChangeListeners.forEach(fn => fn({ [t.PRIVATE_MODE_KEY]: { newValue: 'surface' } }, 'local'));
   await tick();
-  check('其他标签页切换表/里模式时当前页跟随更新', t.getPrivateMode() === 'surface' && surf.getAttribute('aria-pressed') === 'true' && byId.get('privateToolsTitle').textContent === '工具B');
+  check('其他标签页切换表/里模式时当前页跟随更新', t.getPrivateMode() === 'surface' && toggle.getAttribute('aria-pressed') === 'false' && !toggle.classList.contains('is-inner') && byId.get('privateToolsTitle').textContent === '工具B');
   check('表/里模式非法值回退表模式', t.normalizePrivateMode('inner') === 'inner' && t.normalizePrivateMode('bogus') === 'surface' && t.normalizePrivateMode(undefined) === 'surface');
 }
 
@@ -715,17 +715,17 @@ check('设置默认值：在线图标关闭 / 搜索显示收藏开启 / auto，
     && ['btnNew', 'btnView', 'multiBar', 'sortSel'].every(id => fav.includes('id="' + id + '"'))
     && !/id="privateTools"/.test(fav));
   check('私人页（第四页）改为表/里模式切换单个文件夹，收藏夹与最近添加栏已不在私人页',
-    /id="privateModeSurface"/.test(pri) && /id="privateModeInner"/.test(pri)
+    /id="privateModeToggle"/.test(pri) && !/privateModeSurface|privateModeInner/.test(pri)
     && /id="privateToolsTitle"/.test(pri) && /id="privateTools"[^>]*class="tool-list"/.test(pri)
-    && /class="tool-head"[\s\S]*?id="privateToolsTitle"[\s\S]*?id="privateModeSurface"[\s\S]*?id="privateModeInner"/.test(pri)
+    && /class="tool-head"[\s\S]*?id="privateToolsTitle"[\s\S]*?id="privateModeToggle"/.test(pri)
     && !/privateToolsC|col-left|col-right|bookmarkList|multiBar|btnNew/.test(pri)
     && !/rightRecent|最近添加/.test(html) && !/renderRightPanel|renderRecent|recentDays/.test(code));
-  check('表/里开关低调：收进文件夹标题行右侧，20px 小字「表 / 里」，无蓝色填充胶囊',
-    /<button id="privateModeSurface"[^>]*>表<\/button>/.test(pri)
-    && /<button id="privateModeInner"[^>]*>里<\/button>/.test(pri)
-    && /\.private-mode-btn\s*\{[^}]*height:\s*20px[^}]*font-size:\s*11px[^}]*opacity:\s*0\.45/.test(css)
-    && /\.private-mode-btn\.is-active,\s*\n\.private-mode-btn\[aria-pressed="true"\]\s*\{[^}]*background:\s*rgba\(0,\s*0,\s*0,\s*0\.035\)/.test(css)
-    && !/\.private-mode-btn\.is-active[^}]*background:\s*var\(--primary\)/.test(css));
+  check('表/里开关不留文字：标题行右侧只有一个很隐蔽的小圆点（空心=表、实心=里）',
+    /<button id="privateModeToggle"[^>]*aria-label="切换到里模式"[^>]*><span class="private-mode-dot" aria-hidden="true"><\/span><\/button>/.test(pri)
+    && !/>表<|>里<|private-mode-btn|private-mode-switch/.test(pri + css)
+    && /\.private-mode-toggle\s*\{[^}]*width:\s*20px[^}]*opacity:\s*0\.22/.test(css)
+    && /\.private-mode-dot\s*\{[^}]*width:\s*5px[^}]*height:\s*5px[^}]*border-radius:\s*50%/.test(css)
+    && /\.private-mode-toggle\[aria-pressed="true"\] \.private-mode-dot[^}]*background:\s*currentColor/.test(css));
   check('私人页当前文件夹面板独立滚动，并纳入滚轮捕获与链式滚动拦截',
     /\.private-block\s*\{[^}]*overflow-y:\s*auto/.test(css)
     && /\.page-private \.private-block, \.page-favs \.bm-list'/.test(code)

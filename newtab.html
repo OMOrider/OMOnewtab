@@ -140,10 +140,7 @@
       <aside class="side-block private-block">
         <div class="tool-head">
           <span class="list-title" id="privateToolsTitle">工具B</span>
-          <div class="private-mode-switch" role="group" aria-label="私人页显示模式">
-            <button id="privateModeSurface" class="private-mode-btn is-active" type="button" data-mode="surface" aria-pressed="true" aria-label="表模式" aria-controls="privateTools" title="表模式">表</button>
-            <button id="privateModeInner" class="private-mode-btn" type="button" data-mode="inner" aria-pressed="false" aria-label="里模式" aria-controls="privateTools" title="里模式">里</button>
-          </div>
+          <button id="privateModeToggle" class="private-mode-toggle" type="button" aria-pressed="false" aria-controls="privateTools" aria-label="切换到里模式"><span class="private-mode-dot" aria-hidden="true"></span></button>
         </div>
         <div id="privateTools" class="tool-list"></div>
       </aside>

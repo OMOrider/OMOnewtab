@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261231-14';
+const BUILD = '20261231-15';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINE_NAME, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -1202,14 +1202,12 @@ function privateFolderSlot(mode) {
 }
 
 function syncPrivateModeUi() {
-  const surfaceBtn = el('privateModeSurface');
-  const innerBtn = el('privateModeInner');
-  if (!surfaceBtn || !innerBtn) return;
-  const onSurface = privateMode === 'surface';
-  surfaceBtn.classList.toggle('is-active', onSurface);
-  surfaceBtn.setAttribute('aria-pressed', onSurface ? 'true' : 'false');
-  innerBtn.classList.toggle('is-active', !onSurface);
-  innerBtn.setAttribute('aria-pressed', onSurface ? 'false' : 'true');
+  const toggle = el('privateModeToggle');
+  if (!toggle) return;
+  const onInner = privateMode === 'inner';
+  toggle.classList.toggle('is-inner', onInner);
+  toggle.setAttribute('aria-pressed', onInner ? 'true' : 'false');   // 实心=里模式，空心=表模式
+  toggle.setAttribute('aria-label', onInner ? '切换到表模式' : '切换到里模式');
   const page = el('pagePrivate');
   if (page) page.dataset.mode = privateMode;
 }
@@ -1549,8 +1547,7 @@ function bindEvents() {
   // 全局右上角设置入口：固定可见，任意一页点击都打开页内设置弹窗（不跳转、不关闭标签页）
   el('workSettings').addEventListener('click', openSettings);
   // 私人页表/里模式切换（记忆通过 storage.local 持久化）
-  el('privateModeSurface').addEventListener('click', () => setPrivateMode('surface'));
-  el('privateModeInner').addEventListener('click', () => setPrivateMode('inner'));
+  el('privateModeToggle').addEventListener('click', () => setPrivateMode(privateMode === 'inner' ? 'surface' : 'inner'));
 
   el('btnNew').addEventListener('click', () => openNew(null));   // 新建文件夹
   el('btnView').addEventListener('click', toggleViewMode);       // 分组/平铺切换
