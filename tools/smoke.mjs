@@ -253,6 +253,8 @@ check('工作页（第二页）是便签洞洞板：入口、空态、编辑弹�
   && /id="workNoteMask"[\s\S]*?role="dialog"[\s\S]*?id="workNoteText"[\s\S]*?type="radio" name="noteColor" value="blue"[\s\S]*?id="btnWorkNoteSave"[^>]*>贴上去</.test(html)
   && /\.work-board\s*\{[^}]*radial-gradient\(circle at 1px 1px[^}]*24px 24px/.test(css)
   && /\.note-head\s*\{[^}]*touch-action:\s*none/.test(css)
+  && /\.note-tape\s*\{[^}]*position:\s*absolute[^}]*top:\s*-7px[^}]*left:\s*50%[^}]*transform:\s*translateX\(-50%\) rotate\(-1\.5deg\)/.test(css)
+  && /\.note-inner\s*\{[^}]*overflow:\s*visible/.test(css)
   && /\.note\s*\{[^}]*min-width:\s*min\(200px, calc\(100vw - 48px\)\)/.test(css)
   && /\.note-inner\s*\{[^}]*min-height:\s*140px/.test(css)
   && /\.note-body\s*\{[^}]*flex:\s*1 1 auto[^}]*min-height:\s*110px/.test(css)

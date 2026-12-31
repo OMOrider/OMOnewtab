@@ -970,7 +970,7 @@ body.modal-open { overflow: hidden; }
     0 2px 4px rgba(34, 68, 110, 0.06);
   transform: rotate(var(--rot, 0deg));
   transition: box-shadow 0.18s ease, transform 0.18s ease;
-  overflow: hidden;
+  overflow: visible;   /* 让胶带能跨出纸张上边缘（与右下角新增便签的胶带位置一致） */
 }
 .note-blue { --paper: #e6f0fb; --paper-edge: #c6daf0; }
 .note-mint { --paper: #e3f2ec; --paper-edge: #c2dfd4; }
@@ -1003,14 +1003,17 @@ body.modal-open { overflow: hidden; }
 }
 .note-head:active { cursor: grabbing; }
 .note-tape {
+  position: absolute;
+  top: -7px;
+  left: 50%;
   width: 48px;
   height: 14px;
+  transform: translateX(-50%) rotate(-1.5deg);
   border-radius: 1px;
   background:
     repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.28) 0 2px, rgba(255, 255, 255, 0) 2px 6px),
     rgba(255, 255, 255, 0.68);
   box-shadow: 0 1px 2px rgba(34, 68, 110, 0.12), inset 0 0 0 1px rgba(255, 255, 255, 0.35);
-  transform: translateY(1px) rotate(-1deg);
   opacity: 0.92;
   pointer-events: none;
 }
