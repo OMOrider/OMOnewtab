@@ -74,7 +74,9 @@ const STUB = `
         get(defaults) {
           let saved = {};
           try { saved = JSON.parse(localStorage.getItem(SYNC_KEY) || '{}'); } catch (e) {}
-          return Promise.resolve(Object.assign({}, defaults, saved));
+          const result = Object.assign({}, defaults, saved);
+          const delay = Number(localStorage.getItem('omo_stub_sync_delay') || 0);
+          return new Promise(resolve => setTimeout(() => resolve(result), delay > 0 ? delay : 0));
         },
         set(obj) {
           window.__storageSets++;
@@ -288,6 +290,41 @@ try {
   check('启动停留在首页且自动聚焦搜索框', boot.scrollY === 0 && boot.focused === 'search', JSON.stringify({ scrollY: boot.scrollY, focused: boot.focused }));
   check('roving tabindex：整张收藏列表只有一个 Tab 停靠点', boot.activeStop === 1, String(boot.activeStop));
 
+  /* ---- 首页美化：单列工具与搜索框同轴 600px + 空态默认引擎标签 ---- */
+  const homeLayout = JSON.parse(await ev(`(() => {
+    const q = s => document.querySelector(s);
+    const rect = e => { const r = e.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }; };
+    const wrap = q('#searchWrap'), head = q('.page-home .tool-head'), list = q('#workTools');
+    const items = [...document.querySelectorAll('#workTools .tool-item')];
+    const cs = getComputedStyle(list);
+    const irs = items.map(rect);
+    const badge = q('#searchEngineBadge');
+    return JSON.stringify({
+      wrap: rect(wrap), head: rect(head), list: rect(list), display: cs.display, dir: cs.flexDirection, overflowY: cs.overflowY,
+      count: items.length,
+      singleColumn: irs.every((r, i) => Math.abs(r.left - irs[0].left) <= 1 && (i === 0 || r.top > irs[i - 1].top)),
+      headJustify: getComputedStyle(head).justifyContent,
+      titleLeft: Math.round(q('.page-home .tool-head .list-title').getBoundingClientRect().left),
+      searchFocusShadow: getComputedStyle(q('#search')).boxShadow,
+      bodyBg: getComputedStyle(document.body).backgroundImage,
+      badge: { text: badge.textContent, hidden: badge.classList.contains('hidden'), display: getComputedStyle(badge).display, ariaHidden: badge.getAttribute('aria-hidden') },
+      wrapEmpty: wrap.classList.contains('is-empty'),
+      clearHidden: q('#searchClear').classList.contains('hidden')
+    });
+  })()`));
+  check('首页工具区保持单列：flex column、所有工具项左对齐且逐行向下', homeLayout.display === 'flex' && homeLayout.dir === 'column' && homeLayout.count >= 1 && homeLayout.singleColumn && homeLayout.overflowY === 'auto', JSON.stringify({ display: homeLayout.display, dir: homeLayout.dir, count: homeLayout.count, singleColumn: homeLayout.singleColumn, overflowY: homeLayout.overflowY }));
+  check('搜索框 / 工作工具标题 / 工具列表共用 600px 轴线并对齐左缘', homeLayout.wrap.width === 600 && homeLayout.head.width === 600 && homeLayout.list.width === 600 && homeLayout.head.left === homeLayout.wrap.left && homeLayout.list.left === homeLayout.wrap.left && Math.abs(homeLayout.titleLeft - (homeLayout.head.left + 16)) <= 1, JSON.stringify({ wrap: homeLayout.wrap, head: homeLayout.head, list: homeLayout.list, titleLeft: homeLayout.titleLeft, headJustify: homeLayout.headJustify }));
+  check('首页轻质感生效：背景含径向高光、搜索框有静态微阴影', /radial-gradient/.test(homeLayout.bodyBg) && /0px 4px 16px/.test(homeLayout.searchFocusShadow), JSON.stringify({ bodyBg: homeLayout.bodyBg.slice(0, 90), shadow: homeLayout.searchFocusShadow }));
+  check('空搜索框显示默认引擎标签「必应」（非交互 aria-hidden）', homeLayout.badge.text === '必应' && !homeLayout.badge.hidden && homeLayout.badge.display !== 'none' && homeLayout.badge.ariaHidden === 'true' && homeLayout.wrapEmpty && homeLayout.clearHidden, JSON.stringify(homeLayout.badge));
+  await ev(`(() => { const i = document.getElementById('search'); i.value = 'react'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await sleep(200);
+  const badgeTyping = JSON.parse(await ev(`JSON.stringify({ badgeHidden: document.getElementById('searchEngineBadge').classList.contains('hidden'), badgeDisplay: getComputedStyle(document.getElementById('searchEngineBadge')).display, clearHidden: document.getElementById('searchClear').classList.contains('hidden'), wrapEmpty: document.getElementById('searchWrap').classList.contains('is-empty'), panelOpen: !document.getElementById('searchPanel').classList.contains('hidden') })`));
+  check('输入后隐藏默认引擎标签并显示清空按钮（面板打开）', badgeTyping.badgeHidden && badgeTyping.badgeDisplay === 'none' && !badgeTyping.clearHidden && !badgeTyping.wrapEmpty && badgeTyping.panelOpen, JSON.stringify(badgeTyping));
+  await ev(`document.getElementById('searchClear').click()`);
+  await sleep(200);
+  const badgeCleared = JSON.parse(await ev(`JSON.stringify({ value: document.getElementById('search').value, badgeHidden: document.getElementById('searchEngineBadge').classList.contains('hidden'), clearHidden: document.getElementById('searchClear').classList.contains('hidden'), wrapEmpty: document.getElementById('searchWrap').classList.contains('is-empty'), panelHidden: document.getElementById('searchPanel').classList.contains('hidden'), focused: document.activeElement && document.activeElement.id })`));
+  check('清空后恢复默认引擎标签，关闭面板且焦点回到搜索框', badgeCleared.value === '' && !badgeCleared.badgeHidden && badgeCleared.clearHidden && badgeCleared.wrapEmpty && badgeCleared.panelHidden && badgeCleared.focused === 'search', JSON.stringify(badgeCleared));
+
   /* ---- 全局右上角设置入口 + 页内设置弹窗 ---- */
   const settingsBtn = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const cs = getComputedStyle(b); return JSON.stringify({ exists: !!b, visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0, title: b.getAttribute('title'), aria: b.getAttribute('aria-label'), global: b.parentElement === document.body, position: cs.position, rightGap: Math.round(window.innerWidth - r.right), top: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }); })()`));
   check('设置按钮全局固定右上角（36px 热区、挂在 body 上、position: fixed）', settingsBtn.exists && settingsBtn.visible && settingsBtn.title === '设置' && settingsBtn.aria === '打开设置' && settingsBtn.global && settingsBtn.position === 'fixed' && settingsBtn.rightGap >= 0 && settingsBtn.rightGap <= 40 && settingsBtn.top <= 40 && settingsBtn.w === 36 && settingsBtn.h === 36, JSON.stringify(settingsBtn));
@@ -319,6 +356,9 @@ try {
   const modalSaved = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), marker: window.__modalMarker, sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')), active: document.activeElement && document.activeElement.id, toast: [...document.querySelectorAll('#toastStack .toast-text')].map(n => n.textContent).join('|') })`));
   check('设置弹窗保存：下拉选择的文件夹生效、页内不刷新、关闭弹窗并归还焦点到齿轮', modalSaved.hidden && modalSaved.marker === 'kept' && modalSaved.sets === 1 && modalSaved.raw.searchEngine === 'google' && modalSaved.raw.faviconCdn === true && modalSaved.raw.workFolder === '资料夹' && modalSaved.raw.privateFolder === '其他书签' && modalSaved.raw.toolcFolder === '书签栏' && !('recentDays' in modalSaved.raw) && modalSaved.active === 'workSettings', JSON.stringify(modalSaved));
   check('设置保存后弹出 Toast 提示', modalSaved.toast.includes('设置已保存'), modalSaved.toast);
+  check('设置保存为 Google 后默认引擎标签即时变为 Google',
+    await ev(`document.getElementById('searchEngineBadge').textContent === 'Google' && !document.getElementById('searchEngineBadge').classList.contains('hidden')`),
+    await ev(`document.getElementById('searchEngineBadge').textContent`));
 
   // 再次打开回填已保存值；恢复默认仅回填表单，不立即写存储
   await ev(`document.getElementById('workSettings').click()`);
@@ -334,6 +374,9 @@ try {
   await sleep(700);
   const modalDefaultsSaved = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')), active: document.activeElement && document.activeElement.id })`));
   check('设置弹窗保存默认值：写回默认并关闭、恢复测试前置状态', modalDefaultsSaved.hidden && modalDefaultsSaved.sets === 2 && modalDefaultsSaved.raw.searchEngine === 'bing' && !('recentDays' in modalDefaultsSaved.raw) && modalDefaultsSaved.raw.faviconCdn === false && modalDefaultsSaved.raw.toolSource === 'auto' && modalDefaultsSaved.active === 'workSettings', JSON.stringify(modalDefaultsSaved));
+  check('恢复默认保存后默认引擎标签恢复为 必应',
+    await ev(`document.getElementById('searchEngineBadge').textContent === '必应'`),
+    await ev(`document.getElementById('searchEngineBadge').textContent`));
 
   // 取消不保存 / Esc 关闭 / 点遮罩关闭 / Tab 焦点陷阱
   await ev(`document.getElementById('workSettings').click()`);
@@ -587,6 +630,26 @@ try {
   await sleep(300);
   snap = JSON.parse(await ev(`JSON.stringify({ type: getComputedStyle(document.documentElement).scrollSnapType, align: getComputedStyle(document.getElementById('pageHome')).scrollSnapAlign })`));
   check('窄屏不启用 CSS scroll-snap', snap.type === 'none', JSON.stringify(snap));
+  const narrowHome = JSON.parse(await ev(`(() => { const w = document.getElementById('workTools'); const wrap = document.getElementById('searchWrap'); const items = [...document.querySelectorAll('#workTools .tool-item')].map(e => e.getBoundingClientRect().left); return JSON.stringify({ iw: window.innerWidth, docW: document.documentElement.scrollWidth, listW: Math.round(w.getBoundingClientRect().width), wrapW: Math.round(wrap.getBoundingClientRect().width), sameLeft: items.every(x => Math.abs(x - items[0]) <= 1), dir: getComputedStyle(w).flexDirection }); })()`));
+  check('窄屏（800px）首页工具仍单列且不横向溢出', narrowHome.dir === 'column' && narrowHome.sameLeft && narrowHome.listW <= narrowHome.wrapW && narrowHome.wrapW <= 600 && narrowHome.docW <= narrowHome.iw + 1, JSON.stringify(narrowHome));
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  await sleep(300);
+  const phoneHome = JSON.parse(await ev(`(() => { const w = document.getElementById('workTools'); const wrap = document.getElementById('searchWrap'); const items = [...document.querySelectorAll('#workTools .tool-item')].map(e => e.getBoundingClientRect().left); return JSON.stringify({ iw: window.innerWidth, docW: document.documentElement.scrollWidth, listW: Math.round(w.getBoundingClientRect().width), wrapW: Math.round(wrap.getBoundingClientRect().width), sameLeft: items.every(x => Math.abs(x - items[0]) <= 1), dir: getComputedStyle(w).flexDirection }); })()`));
+  check('手机宽度（390px）首页工具仍单列且无横向溢出', phoneHome.dir === 'column' && phoneHome.sameLeft && phoneHome.listW <= phoneHome.wrapW && phoneHome.wrapW <= 390 && phoneHome.docW <= phoneHome.iw + 1, JSON.stringify(phoneHome));
+
+  /* ---- 延迟读取设置：引擎标签在 loadSettings 完成前不得闪现错误默认「必应」 ---- */
+  await ev(`localStorage.setItem('omo_stub_sync_delay', '1200'); localStorage.setItem('omo_stub_sync', JSON.stringify({ searchEngine: 'google', faviconCdn: false }));`);
+  await send('Page.navigate', { url: `${base}/harness.html` });
+  await sleep(150);
+  const pendingSeen = await waitFor(`!!document.querySelector('.foot-build')`, 1000);
+  const pendingBadge = JSON.parse(await ev(`JSON.stringify({ text: document.getElementById('searchEngineBadge').textContent, hidden: document.getElementById('searchEngineBadge').classList.contains('hidden'), display: getComputedStyle(document.getElementById('searchEngineBadge')).display, wrapEmpty: document.getElementById('searchWrap').classList.contains('is-empty') })`));
+  check('延迟读取设置时：启动阶段引擎标签保持隐藏、不闪现错误的「必应」', pendingSeen && pendingBadge.text === '' && pendingBadge.hidden && pendingBadge.display === 'none' && pendingBadge.wrapEmpty, JSON.stringify(pendingBadge));
+  const resolvedSeen = await waitFor(`document.getElementById('searchEngineBadge').textContent === 'Google'`, 4000);
+  await sleep(100);
+  const resolvedBadge = JSON.parse(await ev(`JSON.stringify({ text: document.getElementById('searchEngineBadge').textContent, hidden: document.getElementById('searchEngineBadge').classList.contains('hidden'), display: getComputedStyle(document.getElementById('searchEngineBadge')).display, wrapEmpty: document.getElementById('searchWrap').classList.contains('is-empty') })`));
+  check('storage 延迟 resolve 后直接显示已保存的引擎标签 Google（非必应）', resolvedSeen && resolvedBadge.text === 'Google' && !resolvedBadge.hidden && resolvedBadge.display !== 'none' && resolvedBadge.wrapEmpty, JSON.stringify(resolvedBadge));
+  check('延迟启动后仍自动聚焦搜索框', await ev(`document.activeElement && document.activeElement.id === 'search'`));
+  await ev(`localStorage.removeItem('omo_stub_sync_delay'); localStorage.removeItem('omo_stub_sync');`);
 
   /* ---- 选项页：默认值 / 校验 / 保存 / 恢复默认 ---- */
   await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 820, deviceScaleFactor: 1, mobile: false });

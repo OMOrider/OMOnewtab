@@ -394,6 +394,37 @@ check('工作页仍有搜索框', /id="searchWrap"/.test(html));
 check('代码不再搬运搜索框', !/syncSearchAnchor|syncSearchToCurrentPage/.test(code));
 check('收藏页标题栏顶对齐（12px 上内边距）',
   /\.page-favs \.list-head\s*\{[^}]*padding-top:\s*12px/.test(css));
+check('首页工具区保持单列（用户偏好），标题与列表共用搜索框 600px 轴线',
+  /\.page-home \.tool-head\s*\{[^}]*max-width:\s*600px[^}]*width:\s*100%[^}]*margin:\s*12px auto 10px[^}]*justify-content:\s*flex-start/.test(css)
+  && /\.page-home #workTools\s*\{[^}]*width:\s*100%[^}]*max-width:\s*600px[^}]*margin:\s*0 auto/.test(css)
+  && /\.tool-list\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column/.test(css)
+  && /\.tool-item\s*\{[^}]*text-align:\s*left/.test(css)
+  && !/\.page-home (?:#workTools|\.tool-list|\.tool-head)[^{]*\{[^}]*display:\s*grid/.test(css));
+check('首页键盘焦点可见与占位文字可读性',
+  /\.tool-item:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--primary\)[^}]*outline-offset:\s*2px/.test(css)
+  && /\.search-clear:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--primary\)/.test(css)
+  && /\.search::placeholder\s*\{[^}]*color:\s*var\(--text-sub\)[^}]*opacity:\s*1/.test(css));
+check('首页轻质感：背景径向高光 / 搜索框静态微阴影 / 面板与工具微动效',
+  /radial-gradient\(ellipse 900px 420px at 50% -60px, rgba\(255, 255, 255, 0\.9\)/.test(css)
+  && /\.search\s*\{[^}]*box-shadow:\s*0 4px 16px rgba\(30, 50, 80, 0\.06\)/.test(css)
+  && /\.search:focus\s*\{[^}]*border-color:\s*var\(--primary\)[^}]*box-shadow:\s*0 4px 16px rgba\(30, 50, 80, 0\.06\), 0 0 0 4px rgba\(24, 95, 165, 0\.15\)/.test(css)
+  && /\.search-panel\s*\{[^}]*animation:\s*searchPanelIn \.14s ease-out/.test(css)
+  && /@keyframes searchPanelIn\s*\{[^}]*opacity:\s*0[^}]*translateY\(-4px\)/.test(css)
+  && /\.tool-item\s*\{[^}]*transition:\s*background \.14s ease, color \.14s ease/.test(css)
+  && /\.tool-item:hover \.tool-tile,\s*\.tool-item:focus-visible \.tool-tile\s*\{[^}]*transform:\s*translateY\(-1px\)/.test(css)
+  && /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.tool-item:hover \.tool-tile[\s\S]*?transform:\s*none/.test(css));
+check('搜索框空态默认引擎标签结构（aria-hidden 非交互）',
+  /id="searchWrap" class="search-wrap is-empty"/.test(html)
+  && /<span id="searchEngineBadge" class="search-engine-badge hidden" aria-hidden="true"><\/span>/.test(html)
+  && /let engineBadgeReady = false;/.test(code)
+  && /\.search-engine-badge\s*\{[^}]*position:\s*absolute[^}]*right:\s*14px/.test(css)
+  && /\.search-wrap\.is-empty \.search\s*\{[^}]*padding-right:\s*108px/.test(css));
+check('引擎标签由设置同步 + 输入/清空切换显隐',
+  /function syncEngineBadge\(\)/.test(code)
+  && /SEARCH_ENGINES\[settings\.searchEngine\] \|\| SEARCH_ENGINES\.bing\)\.name/.test(code)
+  && /badge\.classList\.toggle\('hidden', !empty\)/.test(code)
+  && /badge\.classList\.toggle\('hidden', !\(empty && engineBadgeReady\)\)/.test(code)
+  && /wrap\.classList\.toggle\('is-empty', empty\)/.test(code));
 
 // —— 工具文件夹：名字优先、位置兜底（TOOL_SOURCE = 'auto'）——
 const toolTree = [{ id: '0', title: '', children: [
@@ -603,10 +634,14 @@ const wrapEl = new FakeEl('div');
 wrapEl.className = 'search-wrap';
 const clearEl = new FakeEl('button');
 clearEl.className = 'search-clear hidden';
+const badgeEl = new FakeEl('span');
+badgeEl.className = 'search-engine-badge hidden';
 wrapEl.appendChild(searchEl);
 wrapEl.appendChild(clearEl);
+wrapEl.appendChild(badgeEl);
 searchEl.className = 'search';
 searchEl.parentElement = wrapEl;
+t.syncEngineBadge();
 t.bindSearch(searchEl);
 const typeSearch = (v) => { searchEl.value = v; searchEl._listeners.input.forEach(fn => fn({ target: searchEl })); };
 const keySearch = (key) => {
@@ -616,7 +651,11 @@ const keySearch = (key) => {
 };
 const panelEl = document.getElementById('searchPanel');
 
+check('清空状态初始：引擎标签可见、清空按钮隐藏、wrap 标记 is-empty',
+  !badgeEl.classList.contains('hidden') && clearEl.classList.contains('hidden') && wrapEl.classList.contains('is-empty'));
 typeSearch('A');
+check('输入内容后隐藏引擎标签、显示清空按钮',
+  badgeEl.classList.contains('hidden') && !clearEl.classList.contains('hidden') && !wrapEl.classList.contains('is-empty'));
 check('输入后打开面板并高亮第一条本地结果', t.searchState.open && t.searchState.rows[0].type === 'item' && t.searchState.active === 0,
   JSON.stringify(t.searchState.rows.map(r => r.type)));
 check('面板已显示且 aria-expanded=true', !panelEl.classList.contains('hidden') && searchEl.getAttribute('aria-expanded') === 'true');
@@ -661,6 +700,8 @@ const escEv = keySearch('Escape');
 check('Esc 收起面板且不穿透', panelEl.classList.contains('hidden') && escEv.stopped === 1 && escEv.prevented === 1, JSON.stringify({ stopped: escEv.stopped, prevented: escEv.prevented }));
 check('Esc 收面板后仍在多选模式', document.body.classList.contains('multi-mode'));
 t.exitMultiMode();
+typeSearch('');
+check('清空输入后恢复显示默认引擎标签', !badgeEl.classList.contains('hidden') && clearEl.classList.contains('hidden') && wrapEl.classList.contains('is-empty'));
 
 // —— 选项页：chrome.storage.sync 设置读写与即时应用 ——
 check('manifest 声明 storage 权限与 options_ui',
@@ -750,6 +791,8 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
     t.settings.searchEngine === 'google' && t.settings.faviconCdn === true
     && t.settings.toolSource === 'name' && t.settings.workFolder === '目录'
     && t.settings.privateFolder === '其他书签' && t.settings.toolcFolder === '书签栏', JSON.stringify(t.settings));
+  check('保存设置后默认引擎标签即时更新为 Google',
+    byId.get('searchEngineBadge').textContent === 'Google', byId.get('searchEngineBadge').textContent);
   check('保存设置：弹窗关闭并归还焦点到齿轮',
     mask.classList.contains('hidden') && document.activeElement === byId.get('workSettings'));
   check('保存设置：弹出已保存 Toast',
@@ -777,6 +820,8 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
     mask.classList.contains('hidden') && t.settings.searchEngine === 'bing'
     && t.settings.faviconCdn === false
     && JSON.stringify(syncValues) === JSON.stringify(t.SETTINGS_DEFAULTS), JSON.stringify(syncValues));
+  check('恢复默认后默认引擎标签恢复为 必应',
+    byId.get('searchEngineBadge').textContent === '必应', byId.get('searchEngineBadge').textContent);
 
   // 取消：不保存改动，关闭弹窗并归还焦点
   byId.get('workSettings').click();
@@ -849,6 +894,14 @@ check('storage.onChanged 后设置即时生效',
   t.settings.searchEngine === 'baidu'
   && t.settings.faviconCdn === true
   && t.settings.workFolder === '我的工作' && t.settings.toolSource === 'name', JSON.stringify(t.settings));
+check('storage.onChanged 同步默认引擎标签为 百度',
+  byId.get('searchEngineBadge').textContent === '百度', byId.get('searchEngineBadge').textContent);
+t.settings.searchEngine = 'duckduckgo';
+t.syncEngineBadge();
+check('引擎标签显示当前设置的完整引擎名 DuckDuckGo',
+  byId.get('searchEngineBadge').textContent === 'DuckDuckGo', byId.get('searchEngineBadge').textContent);
+t.settings.searchEngine = 'baidu';
+t.syncEngineBadge();
 check('设置变化会重绘书签列表（图标策略即时生效）', treeCalls === treeCallsBeforeChange + 1, String(treeCalls - treeCallsBeforeChange));
 check('默认搜索引擎按设置生效（无前缀走百度）', t.parseSearchQuery('hello').engine === 'baidu', t.parseSearchQuery('hello').engine);
 check('显式前缀仍优先于默认引擎', t.parseSearchQuery('g hello').engine === 'google');

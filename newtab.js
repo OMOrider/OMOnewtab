@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-27';
+const BUILD = '20261230-28';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINES, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -1018,6 +1018,7 @@ function closeSettings() {
 function applySettings(next) {
   Object.assign(settings, normalizeSettings(next));
   searchIndexCache = null;
+  syncEngineBadge();
   renderWorkFolder();
   renderPrivateFolder();
   renderPrivateFolderC();
@@ -1443,11 +1444,30 @@ function setupPageNav() {
 }
 
 /* ---------- 事件绑定 ---------- */
+/* 空态默认引擎标签：显示当前设置里的默认搜索引擎名（纯本地文本，不联网）。
+ * 首次 loadSettings 完成前标签保持隐藏，避免默认 Google/百度的用户先闪一下「必应」。 */
+let engineBadgeReady = false;
+function syncEngineBadge() {
+  const badge = el('searchEngineBadge');
+  if (!badge) return;
+  badge.textContent = (SEARCH_ENGINES[settings.searchEngine] || SEARCH_ENGINES.bing).name;
+  engineBadgeReady = true;
+  const input = el('search');
+  const empty = !input || input.value.length === 0;
+  badge.classList.toggle('hidden', !empty);
+}
+
 /* 搜索框：输入即时出命令面板（↑↓ 选择、Enter 打开、Esc 收起）+ 清空按钮 */
 function bindSearch(input) {
   const wrap = input.closest('.search-wrap');
   const clearBtn = wrap.querySelector('.search-clear');
-  const updateClear = () => clearBtn.classList.toggle('hidden', input.value.length === 0);
+  const badge = wrap.querySelector('.search-engine-badge');
+  const updateClear = () => {
+    const empty = input.value.length === 0;
+    clearBtn.classList.toggle('hidden', empty);
+    wrap.classList.toggle('is-empty', empty);
+    if (badge) badge.classList.toggle('hidden', !(empty && engineBadgeReady));
+  };
   input.addEventListener('keydown', e => {
     if (e.isComposing) return;   // 输入法合成中不处理按键
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1776,6 +1796,7 @@ updateViewBtn();              // 启动时按记忆的模式更新切换按钮�
 setupPageNav();
 // 先读取设置（chrome.storage.sync），再按设置渲染各面板，避免先按默认值闪一下
 loadSettings().then(() => {
+  syncEngineBadge();
   renderWorkFolder();
   renderPrivateFolder();
   renderPrivateFolderC();       // 右侧栏：工具C
@@ -1787,6 +1808,7 @@ if (chrome.storage && chrome.storage.onChanged) {
     if (area !== 'sync') return;
     const before = JSON.stringify(settings);
     loadSettings().then(() => {
+      syncEngineBadge();
       // 本页刚保存过（已即时应用）或值没变：不重复重绘
       if (JSON.stringify(settings) === before) return;
       searchIndexCache = null;
@@ -1808,4 +1830,4 @@ console.log('[OMOnewtab] build', BUILD);
 
 
 /* 仅测试使用：tools/smoke.mjs 通过动态 import 读取这些内部引用 */
-export const __test = { BUILD, PAGES, currentPage, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings };
+export const __test = { BUILD, PAGES, currentPage, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, syncEngineBadge, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings };

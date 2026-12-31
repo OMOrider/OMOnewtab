@@ -38,7 +38,11 @@ body {
   /* 系统 UI 字体优先：不依赖用户是否安装 Maple Mono，中文按系统字体回退 */
   font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei",
                "PingFang SC", "Noto Sans CJK SC", sans-serif;
-  background: linear-gradient(180deg, #eef3fa 0%, #f6f8fb 320px);
+  /* 轻质感：顶部中央一层很浅的白色径向高光 + 原有淡蓝渐变（纯 CSS，无外链图片） */
+  background:
+    radial-gradient(ellipse 900px 420px at 50% -60px, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0) 72%),
+    linear-gradient(180deg, #eef3fa 0%, #f6f8fb 320px);
+  background-color: var(--bg);
   color: var(--text);
   font-size: 14px;
   line-height: 1.6;
@@ -81,18 +85,24 @@ body {
   background: var(--card);
   color: var(--text);
   outline: none;
-  box-shadow: 0 1px 2px rgba(30, 50, 80, 0.05);   /* 微阴影：轻微悬浮感 */
+  box-shadow: 0 4px 16px rgba(30, 50, 80, 0.06);   /* 静态微阴影：轻微悬浮感 */
   transition: border-color .15s, box-shadow .15s;
 }
 
+/* 空输入时右侧显示默认引擎标签：给标签留出空间，避免文字与标签重叠 */
+.search-wrap.is-empty .search { padding-right: 108px; }
+
 .search:hover {
   border-color: #cdd4de;   /* 悬停反馈：边框加深 */
+  box-shadow: 0 4px 18px rgba(30, 50, 80, 0.08);
 }
 
 .search:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 4px rgba(24, 95, 165, 0.15);   /* 聚焦光晕加强 */
+  box-shadow: 0 4px 16px rgba(30, 50, 80, 0.06), 0 0 0 4px rgba(24, 95, 165, 0.15);   /* 保留静态微阴影 + 聚焦光晕加重 */
 }
+
+.search::placeholder { color: var(--text-sub); opacity: 1; }
 
 /* 左侧放大镜：常驻浅灰，聚焦时变主色蓝 */
 .search-icon {
@@ -134,7 +144,26 @@ body {
 }
 
 .search-clear:hover { background: rgba(0, 0, 0, 0.07); color: var(--text); }
+.search-clear:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; color: var(--primary); }
 .search-clear svg { width: 13px; height: 13px; }
+
+/* 空态默认引擎标签（非交互、纯本地文本；输入后隐藏、清空后恢复） */
+.search-engine-badge {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(24, 95, 165, 0.06);
+  color: var(--text-sub);
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
 
 /* ===== 命令面板（搜索框下拉：本地结果 + 底部网页搜索行） ===== */
 .search-panel {
@@ -149,6 +178,12 @@ body {
   border-radius: 14px;
   box-shadow: 0 12px 32px rgba(30, 50, 80, 0.16);
   text-align: left;
+  animation: searchPanelIn .14s ease-out;
+}
+
+@keyframes searchPanelIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .search-results {
@@ -859,14 +894,24 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   display: flex;
   flex-direction: column;
 }
-.page-home .tool-head { flex: 0 0 auto; }
-/* 工作工具列表：随列高收缩，超出时滚动（细滚动条，和收藏列表的隐藏式滚动区分开） */
+.page-home .tool-head {
+  flex: 0 0 auto;
+  max-width: 600px;
+  width: 100%;
+  margin: 12px auto 10px;
+  padding: 0 16px;
+  justify-content: flex-start;   /* 与搜索框 / 工具列表共用 600px 轴线，标题左对齐 */
+}
+/* 工作工具列表：保持单列（用户偏好），与搜索框共用 600px 轴线；随列高收缩，超出时滚动 */
 .page-home #workTools {
   flex: 1 1 auto;
   min-height: 0;
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-right: 4px;
+  padding: 4px 4px 4px 4px;   /* 留出焦点环空间；左 4 + 行内 12 = 标题 16 对齐 */
   scrollbar-width: thin;
   scrollbar-color: rgba(24, 95, 165, 0.3) transparent;
 }
@@ -1112,10 +1157,17 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   padding: 8px 12px;
   border-radius: 8px;
   text-decoration: none;
+  text-align: left;   /* 继承 .tool-block 的居中文字会随 flex:1 的名称被推到中间：工具名固定左对齐 */
   color: var(--text);
+  transition: background .14s ease, color .14s ease;
 }
 
 .tool-item:hover { background: var(--hover); }
+.tool-item:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  background: var(--hover);
+}
 
 .tool-tile {
   display: inline-flex;
@@ -1130,6 +1182,13 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   line-height: 1;
   user-select: none;
   flex-shrink: 0;
+  transition: transform .14s ease, box-shadow .14s ease;
+}
+
+.tool-item:hover .tool-tile,
+.tool-item:focus-visible .tool-tile {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(30, 50, 80, 0.10);
 }
 
 /* favicon 图标样式 */
@@ -1154,9 +1213,13 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1 1 auto;
+  transition: color .14s ease;
 }
 
 .tool-item:hover .tool-name { color: var(--primary); }
+.tool-item:focus-visible .tool-name { color: var(--primary); }
 
 /* 左侧页面指示点（竖排，随状态区） */
 /* 页面指示点（底部居中横排，保持左右对称） */
@@ -1215,6 +1278,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 /* ===== 响应式：矮窗口（1080p 开了缩放、或窗口拉矮时） ===== */
 @media (max-height: 820px) {
   .tool-item { padding: 5px 12px; }
+  .page-home .tool-head { margin: 6px auto 8px; }
   .tool-tile { width: 34px; height: 34px; border-radius: 10px; font-size: 16px; }
   .tool-tile.tile-img img { width: 20px; height: 20px; }
   .tool-head { margin: 6px 4px 8px; }
@@ -1224,6 +1288,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 
 @media (max-height: 640px) {
   .tool-item { padding: 3px 12px; }
+  .page-home .tool-head { margin: 2px auto 6px; }
   .tool-tile { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; }
   .tool-head { margin: 2px 4px 6px; }
   .date { font-size: 14px; }
@@ -1238,4 +1303,6 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
     scroll-behavior: auto !important;
   }
   .page-dots button:hover::before { transform: none; }
+  .tool-item:hover .tool-tile,
+  .tool-item:focus-visible .tool-tile { transform: none; box-shadow: none; }
 }

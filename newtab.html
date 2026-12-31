@@ -16,7 +16,7 @@
           <div id="clock" class="clock">--:--:--</div>
           <div id="date" class="date"></div>
           <div class="search-anchor" id="anchorWork">
-            <div id="searchWrap" class="search-wrap">
+            <div id="searchWrap" class="search-wrap is-empty">
               <span class="search-icon" aria-hidden="true">
                 <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
               </span>
@@ -26,6 +26,7 @@
                      role="combobox" aria-label="搜索或打开网址"
                      aria-expanded="false" aria-controls="searchPanel"
                      aria-autocomplete="list">
+              <span id="searchEngineBadge" class="search-engine-badge hidden" aria-hidden="true"></span>
               <button id="searchClear" class="search-clear hidden" type="button" title="清空" aria-label="清空搜索">
                 <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
               </button>
