@@ -19,7 +19,7 @@ OMOnewtab/
 │   ├── bookmark-utils.js # 书签树工具（计数记忆化、快照/恢复、查找）
 │   ├── roving.js       # 列表 roving tabindex 键盘导航
 │   ├── work-board-model.js # 工作页便签纯数据模型（清洗、坐标换算、配额）
-│   ├── work-board.js   # 工作页便签洞洞板（chrome.storage.local、拖动、编辑、同步、撤销）
+│   ├── work-board.js   # 工作页便签洞洞板（chrome.storage.local、拖动、编辑、同步、撤销、本机 JSON 导出/导入）
 │   └── globals.d.ts    # 页面级类型声明
 ├── style.css           # 全部样式
 ├── options.html        # 选项页（设置界面）

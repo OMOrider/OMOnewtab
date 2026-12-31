@@ -55,6 +55,15 @@
             <p class="work-sub">随手记下，自由摆放</p>
           </div>
           <div class="work-meta">
+            <button id="btnExportWorkNotes" class="board-tool-btn" type="button" title="导出便签 JSON（内容与位置）" aria-label="导出便签 JSON">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 17v3h16v-3"/></svg>
+              <span>导出</span>
+            </button>
+            <button id="btnImportWorkNotes" class="board-tool-btn" type="button" title="导入便签 JSON（覆盖当前便签，可撤销）" aria-label="导入便签 JSON">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 17v3h16v-3"/></svg>
+              <span>导入</span>
+            </button>
+            <input id="workImportFile" type="file" accept=".json,application/json" hidden>
             <span id="workNoteCount" class="work-count">0 张</span>
             <span class="work-tip">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/></svg>

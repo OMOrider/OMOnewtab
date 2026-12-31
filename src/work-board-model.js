@@ -6,6 +6,9 @@ export const MAX_NOTES = 100;
 export const MAX_NOTE_TEXT = 4000;
 export const NOTE_COLORS = ['blue', 'mint', 'lilac', 'cloud'];
 export const WORK_NOTE_EDGE = 6;
+export const WORK_BOARD_EXPORT_APP = 'OMOnewtab';
+export const WORK_BOARD_EXPORT_KIND = 'work-board';
+export const WORK_BOARD_IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 
 /**
  * @typedef {{
@@ -203,4 +206,67 @@ export function pixelsToNormalized(left, top, rangeX, rangeY, edge = WORK_NOTE_E
     x: rangeX > 0 ? clampNum((left - edge) / rangeX, 0, 1) : clampNum(fallbackX, 0, 1),
     y: rangeY > 0 ? clampNum((top - edge) / rangeY, 0, 1) : clampNum(fallbackY, 0, 1)
   };
+}
+
+/* ===== JSON 备份：导出（本机下载）/ 导入（本机文件选择，无联网） ===== */
+
+/**
+ * 生成可移植的导出对象：包含便签正文、颜色、归一化位置、层级与时间戳。
+ * board 放在嵌套字段中，便于与原始 chrome.storage.local 数据区分，后者同样可被导入。
+ * @param {WorkBoard} board
+ * @param {number} [now]
+ * @returns {{ app: string, kind: string, exportedAt: string, board: WorkBoard }}
+ */
+export function buildWorkBoardExport(board, now = Date.now()) {
+  return {
+    app: WORK_BOARD_EXPORT_APP,
+    kind: WORK_BOARD_EXPORT_KIND,
+    exportedAt: new Date(now).toISOString(),
+    board: cloneWorkBoard(board)
+  };
+}
+
+/**
+ * @param {WorkBoard} board
+ * @param {number} [now]
+ * @returns {string}
+ */
+export function serializeWorkBoardExport(board, now = Date.now()) {
+  return JSON.stringify(buildWorkBoardExport(board, now), null, 2) + '\n';
+}
+
+/**
+ * 解析并严格校验导入文件（支持本扩展导出的 JSON 信封，也兼容直接保存的看板对象）。
+ * 成功返回清洗后的看板（位置/内容/层级保留到合法范围），失败不修改任何数据。
+ * @param {string} text
+ * @param {number} [now]
+ * @returns {{ ok: true, board: WorkBoard, warnings: string[], rawCount: number } | { ok: false, error: string }}
+ */
+export function parseWorkBoardImport(text, now = Date.now()) {
+  if (typeof text !== 'string' || !text.trim()) return { ok: false, error: '文件内容为空' };
+  /** @type {any} */
+  let data;
+  try { data = JSON.parse(text); }
+  catch (e) { return { ok: false, error: '不是有效的 JSON 文件' }; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: '文件格式不正确' };
+  /** @type {any} */
+  let candidate = data;
+  if (Object.prototype.hasOwnProperty.call(data, 'board')) {
+    if ((data.app != null && data.app !== WORK_BOARD_EXPORT_APP) || (data.kind != null && data.kind !== WORK_BOARD_EXPORT_KIND)) {
+      return { ok: false, error: '不是 OMOnewtab 工作便签导出文件' };
+    }
+    candidate = data.board;
+  } else if ((data.app != null && data.app !== WORK_BOARD_EXPORT_APP) || (data.kind != null && data.kind !== WORK_BOARD_EXPORT_KIND)) {
+    return { ok: false, error: '不是 OMOnewtab 工作便签导出文件' };
+  }
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return { ok: false, error: '缺少便签数据' };
+  if (typeof candidate.version === 'number' && candidate.version > WORK_BOARD_SCHEMA_VERSION) {
+    return { ok: false, error: '文件来自更新版本，当前版本无法导入' };
+  }
+  if (candidate.version !== WORK_BOARD_SCHEMA_VERSION) return { ok: false, error: '缺少便签数据版本信息或版本不受支持' };
+  if (!Array.isArray(candidate.notes)) return { ok: false, error: '缺少便签列表（notes）' };
+  if (candidate.notes.length > MAX_NOTES) return { ok: false, error: '便签数量超过上限（最多 ' + MAX_NOTES + ' 张）' };
+  const res = normalizeWorkBoard(candidate, now);
+  if (!res.board.notes.length && candidate.notes.length > 0) return { ok: false, error: '文件里没有可导入的有效便签' };
+  return { ok: true, board: res.board, warnings: res.issues.slice(), rawCount: candidate.notes.length };
 }

@@ -835,6 +835,7 @@ body.modal-open { overflow: hidden; }
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 16px;
   padding: 0 4px 14px;
   flex: 0 0 auto;
@@ -855,9 +856,35 @@ body.modal-open { overflow: hidden; }
 .work-meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 12px;
   padding-bottom: 2px;
 }
+.board-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text-sub);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.board-tool-btn svg { width: 13px; height: 13px; display: block; }
+.board-tool-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--primary);
+  border-color: rgba(24, 95, 165, 0.3);
+}
+.board-tool-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.board-tool-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .work-count {
   display: inline-flex;
   align-items: center;
@@ -1626,6 +1653,7 @@ body.modal-open { overflow: hidden; }
 /* ===== 字体分工：固定 UI 文案用内置 Sarasa UI SC，读取的数据（书签 / 工具名 / 网址等）沿用 body 的系统字体 ===== */
 .clock, .date,
 .work-title, .work-sub, .work-count, .work-tip,
+.board-tool-btn,
 .work-board-empty,
 .add-note-btn,
 .note-modal .work-modal-sub, .note-modal .field-label, .note-modal .color-field legend, .note-modal .color-name, .note-modal .modal-hint, .note-modal .note-error,

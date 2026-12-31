@@ -267,6 +267,16 @@ check('工作页便签只写入 chrome.storage.local，不新增权限也不走 
   && /chrome\.storage\.local\.set/.test(read('../src/work-board.js'))
   && !/chrome\.storage\.sync/.test(read('../src/work-board.js'))
   && /"storage"/.test(JSON.stringify(manifest.permissions)));
+check('工作页提供导出/导入 JSON 入口：本地下载与本地文件选择，不引入联网同步',
+  /id="btnExportWorkNotes"[^>]*title="导出便签 JSON（内容与位置）"/.test(html)
+  && /id="btnImportWorkNotes"[^>]*title="导入便签 JSON（覆盖当前便签，可撤销）"/.test(html)
+  && /<input id="workImportFile" type="file" accept="\.json,application\/json" hidden>/.test(html)
+  && /\.board-tool-btn\s*\{[^}]*height:\s*28px/.test(css)
+  && /serializeWorkBoardExport/.test(read('../src/work-board.js'))
+  && /parseWorkBoardImport/.test(read('../src/work-board.js'))
+  && /URL\.createObjectURL\(blob\)/.test(read('../src/work-board.js'))
+  && /a\.download = res\.filename/.test(read('../src/work-board.js'))
+  && !/fetch\(|XMLHttpRequest|WebSocket|https?:\/\//.test(read('../src/work-board.js')));
 {
   const m = wbModel;
   const e = m.emptyWorkBoard();
@@ -305,6 +315,49 @@ check('工作页便签只写入 chrome.storage.local，不新增权限也不走 
   check('便签坐标：画布过小 range=0 时保留原归一化值', zero.rangeX === 0 && zero.rangeY === 0 && fb.x === 0.8 && fb.y === 0.2);
   const made = m.makeWorkNote({ id: 'z', text: 'a\r\nb', color: 'lilac', x: 0.2, y: 0.3, z: 5, now: 123 });
   check('便签模型：新建便签字段完整', made.text === 'a\nb' && made.color === 'lilac' && made.x === 0.2 && made.y === 0.3 && made.z === 5 && made.createdAt === 123 && made.updatedAt === 123);
+  /* JSON 备份：导出内容/位置/颜色/层级，严格校验导入 */
+  const sampleBoard = {
+    version: 1, nextZ: 8,
+    notes: [
+      { id: 'imp-1', text: '第一张\n位置在左下', color: 'mint', x: 0.15, y: 0.8, z: 2, createdAt: 111, updatedAt: 222 },
+      { id: 'imp-2', text: '第二张', color: 'lilac', x: 0.72, y: 0.25, z: 7, createdAt: 333, updatedAt: 444 }
+    ]
+  };
+  const exportedObj = m.buildWorkBoardExport(sampleBoard, Date.UTC(2026, 11, 31, 4, 0, 0));
+  exportedObj.board.notes[0].x = 0.99;
+  check('导出模型：附带应用/类型/导出时间，且不改动内存看板', exportedObj.app === 'OMOnewtab' && exportedObj.kind === 'work-board' && exportedObj.exportedAt === '2026-12-31T04:00:00.000Z' && sampleBoard.notes[0].x === 0.15);
+  const expText = m.serializeWorkBoardExport(sampleBoard, Date.UTC(2026, 11, 31, 4, 0, 0));
+  const parsedExp = m.parseWorkBoardImport(expText);
+  check('导入模型：导出 JSON 可完整回读（内容/颜色/坐标/层级/时间戳）',
+    parsedExp.ok && parsedExp.warnings.length === 0 && parsedExp.rawCount === 2 && JSON.stringify(parsedExp.board) === JSON.stringify(sampleBoard));
+  const parsedRaw = m.parseWorkBoardImport(JSON.stringify(sampleBoard));
+  check('导入模型：兼容直接保存的看板对象（无信封）', parsedRaw.ok && JSON.stringify(parsedRaw.board) === JSON.stringify(sampleBoard));
+  const parsedEmpty = m.parseWorkBoardImport(JSON.stringify({ version: 1, nextZ: 1, notes: [] }));
+  check('导入模型：空看板文件合法（用于清空/迁移）', parsedEmpty.ok && parsedEmpty.board.notes.length === 0);
+  const parsedDirty = m.parseWorkBoardImport(JSON.stringify({ version: 1, nextZ: 1, notes: [
+    { id: 'a', text: 'x'.repeat(4100), color: 'mint', x: 2, y: -1, z: 1 },
+    { id: 'a', text: '重复', color: 'blue', x: 0.5, y: 0.5, z: 2 },
+    { id: 'b', text: '   ', color: 'blue', x: 0.5, y: 0.5, z: 3 }
+  ] }));
+  check('导入模型：保留有效便签并记录清洗警告（截断/重复/无效）',
+    parsedDirty.ok && parsedDirty.board.notes.length === 1 && parsedDirty.board.notes[0].text.length === m.MAX_NOTE_TEXT && parsedDirty.board.notes[0].x === 1 && parsedDirty.board.notes[0].y === 0 && parsedDirty.warnings.includes('truncated-note') && parsedDirty.warnings.includes('duplicate-id') && parsedDirty.warnings.includes('invalid-note'));
+  const badImports = [
+    ['', '文件内容为空'],
+    ['{oops', '不是有效的 JSON 文件'],
+    ['[]', '文件格式不正确'],
+    [JSON.stringify({ app: 'OtherApp', kind: 'work-board', board: { version: 1, notes: [] } }), '不是 OMOnewtab 工作便签导出文件'],
+    [JSON.stringify({ version: 2, notes: [] }), '文件来自更新版本'],
+    [JSON.stringify({ version: 1 }), '缺少便签列表'],
+    [JSON.stringify({ version: 1, notes: Array.from({ length: 101 }, (_, i) => ({ id: 'n' + i, text: 'x' })) }), '超过上限'],
+    [JSON.stringify({ version: 1, notes: [{ id: '', text: '无效' }] }), '没有可导入的有效便签']
+  ];
+  let badAll = true;
+  const badDetails = [];
+  for (const [text, expected] of badImports) {
+    const r = m.parseWorkBoardImport(text);
+    if (r.ok || !r.error.includes(expected)) { badAll = false; badDetails.push({ expected, got: r }); }
+  }
+  check('导入模型：非法 JSON / 错应用 / 未来版本 / 缺字段 / 超上限 / 全无效 均明确拒绝', badAll, JSON.stringify(badDetails).slice(0, 300));
 }
 
 // —— 全局右上角设置入口：打开页内设置弹窗（静态结构断言，交互在后文设置区测试） ——
