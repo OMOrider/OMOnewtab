@@ -717,8 +717,15 @@ check('设置默认值：在线图标关闭 / 搜索显示收藏开启 / auto，
   check('私人页（第四页）改为表/里模式切换单个文件夹，收藏夹与最近添加栏已不在私人页',
     /id="privateModeSurface"/.test(pri) && /id="privateModeInner"/.test(pri)
     && /id="privateToolsTitle"/.test(pri) && /id="privateTools"[^>]*class="tool-list"/.test(pri)
+    && /class="tool-head"[\s\S]*?id="privateToolsTitle"[\s\S]*?id="privateModeSurface"[\s\S]*?id="privateModeInner"/.test(pri)
     && !/privateToolsC|col-left|col-right|bookmarkList|multiBar|btnNew/.test(pri)
     && !/rightRecent|最近添加/.test(html) && !/renderRightPanel|renderRecent|recentDays/.test(code));
+  check('表/里开关低调：收进文件夹标题行右侧，20px 小字「表 / 里」，无蓝色填充胶囊',
+    /<button id="privateModeSurface"[^>]*>表<\/button>/.test(pri)
+    && /<button id="privateModeInner"[^>]*>里<\/button>/.test(pri)
+    && /\.private-mode-btn\s*\{[^}]*height:\s*20px[^}]*font-size:\s*11px[^}]*opacity:\s*0\.45/.test(css)
+    && /\.private-mode-btn\.is-active,\s*\n\.private-mode-btn\[aria-pressed="true"\]\s*\{[^}]*background:\s*rgba\(0,\s*0,\s*0,\s*0\.035\)/.test(css)
+    && !/\.private-mode-btn\.is-active[^}]*background:\s*var\(--primary\)/.test(css));
   check('私人页当前文件夹面板独立滚动，并纳入滚轮捕获与链式滚动拦截',
     /\.private-block\s*\{[^}]*overflow-y:\s*auto/.test(css)
     && /\.page-private \.private-block, \.page-favs \.bm-list'/.test(code)

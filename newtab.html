@@ -137,13 +137,13 @@
 <section id="pagePrivate" class="page page-private" aria-label="私人页">
   <div class="page-inner">
     <div class="private-shell">
-      <div class="private-mode-switch" role="group" aria-label="私人页显示模式">
-        <button id="privateModeSurface" class="private-mode-btn is-active" type="button" data-mode="surface" aria-pressed="true" aria-controls="privateTools" title="表模式：显示表模式文件夹的书签">表模式</button>
-        <button id="privateModeInner" class="private-mode-btn" type="button" data-mode="inner" aria-pressed="false" aria-controls="privateTools" title="里模式：显示里模式文件夹的书签">里模式</button>
-      </div>
       <aside class="side-block private-block">
         <div class="tool-head">
           <span class="list-title" id="privateToolsTitle">工具B</span>
+          <div class="private-mode-switch" role="group" aria-label="私人页显示模式">
+            <button id="privateModeSurface" class="private-mode-btn is-active" type="button" data-mode="surface" aria-pressed="true" aria-label="表模式" aria-controls="privateTools" title="表模式">表</button>
+            <button id="privateModeInner" class="private-mode-btn" type="button" data-mode="inner" aria-pressed="false" aria-label="里模式" aria-controls="privateTools" title="里模式">里</button>
+          </div>
         </div>
         <div id="privateTools" class="tool-list"></div>
       </aside>
