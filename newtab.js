@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261231-08';
+const BUILD = '20261231-09';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINE_NAME, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -1601,6 +1601,8 @@ function bindEvents() {
     // Esc 逐层关闭：只处理当前最上层，不同时关掉下面几层
     if (!ctxMenu.classList.contains('hidden')) { hideMenu({ restoreFocus: true }); return; }
     if (workBoard.isLinking()) { workBoard.cancelLinkMode(); return; }
+    if (workBoard.isLinkDragging()) { workBoard.cancelLinkDrag(); return; }
+    if (workBoard.isResizing()) { workBoard.cancelResize(); return; }
     if (workBoard.isEditorOpen()) { workBoard.closeEditor(true); return; }
     if (workBoard.isDragging()) { workBoard.cancelDrag(); return; }
     if (!el('settingsMask').classList.contains('hidden')) { closeSettings(); return; }

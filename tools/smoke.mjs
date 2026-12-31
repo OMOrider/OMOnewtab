@@ -272,6 +272,10 @@ check('工作页（第二页）是便签洞洞板：入口、空态、编辑弹�
   && /\.note\.is-pinned \.note-tape\s*\{\s*display:\s*none;\s*\}/.test(css)
   && /\.note\.is-pinned \.note-pin\s*\{\s*display:\s*block;\s*\}/.test(css)
   && /\.note\.is-link-source \.note-inner\s*\{[^}]*outline:\s*2px dashed/.test(css)
+  && /\.note\.is-link-target \.note-inner\s*\{[^}]*outline:\s*2px solid/.test(css)
+  && /\.work-link-draft\s*\{[^}]*stroke-dasharray:\s*5 4/.test(css)
+  && /\.note-resize\s*\{[^}]*cursor:\s*nwse-resize/.test(css)
+  && /\.note\.has-custom-size \.note-body\s*\{[^}]*max-height:\s*none;\s*min-height:\s*0/.test(css)
   && /@media \(max-width: 880px\)[\s\S]*?\.page-work \.page-inner\s*\{[^}]*height:\s*auto/.test(css));
 check('工作页便签只写入 chrome.storage.local，不新增权限也不走 sync',
   /WORK_BOARD_STORAGE_KEY = 'omo_work_board'/.test(code)
@@ -293,6 +297,12 @@ check('工作页提供导出/导入 JSON 入口：本地下载与本地文件选
   && /completeLink/.test(read('../src/work-board.js'))
   && /removeLinkWithUndo/.test(read('../src/work-board.js'))
   && /workBoard\.isLinking\(\)/.test(read('../newtab.js'))
+  && /startLinkDrag/.test(read('../src/work-board.js'))
+  && /startResize/.test(read('../src/work-board.js'))
+  && /onResizeKeydown/.test(read('../src/work-board.js'))
+  && /canvas\.addEventListener\('dblclick'/.test(read('../src/work-board.js'))
+  && /draftPosAt\(e\.clientX, e\.clientY, 24\)/.test(read('../src/work-board.js'))
+  && /note-resize/.test(read('../src/work-board.js'))
   && !/fetch\(|XMLHttpRequest|WebSocket/.test(read('../src/work-board.js'))
   && !/https?:\/\//.test(read('../src/work-board.js').replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '')));
 {
@@ -337,8 +347,8 @@ check('工作页提供导出/导入 JSON 入口：本地下载与本地文件选
   const sampleBoard = {
     version: 1, nextZ: 8,
     notes: [
-      { id: 'imp-1', text: '第一张\n位置在左下', color: 'mint', x: 0.15, y: 0.8, z: 2, pinned: true, createdAt: 111, updatedAt: 222 },
-      { id: 'imp-2', text: '第二张', color: 'lilac', x: 0.72, y: 0.25, z: 7, pinned: false, createdAt: 333, updatedAt: 444 }
+      { id: 'imp-1', text: '第一张\n位置在左下', color: 'mint', x: 0.15, y: 0.8, z: 2, w: 240, h: 0, pinned: true, createdAt: 111, updatedAt: 222 },
+      { id: 'imp-2', text: '第二张', color: 'lilac', x: 0.72, y: 0.25, z: 7, w: 300, h: 220, pinned: false, createdAt: 333, updatedAt: 444 }
     ],
     links: [{ id: 'link-1', from: 'imp-2', to: 'imp-1', createdAt: 555 }]
   };
@@ -354,7 +364,16 @@ check('工作页提供导出/导入 JSON 入口：本地下载与本地文件选
   const parsedEmpty = m.parseWorkBoardImport(JSON.stringify({ version: 1, nextZ: 1, notes: [] }));
   check('导入模型：空看板文件合法（用于清空/迁移）', parsedEmpty.ok && parsedEmpty.board.notes.length === 0);
   const oldBoard = m.normalizeWorkBoard({ version: 1, nextZ: 1, notes: [{ id: 'old-1', text: '旧数据', color: 'blue' }] });
-  check('兼容旧数据：缺省图钉/连线时补为 false / 空数组', oldBoard.board.notes[0].pinned === false && Array.isArray(oldBoard.board.links) && oldBoard.board.links.length === 0);
+  check('兼容旧数据：缺省尺寸/图钉/连线时补为 240×auto / false / 空数组', oldBoard.board.notes[0].w === 240 && oldBoard.board.notes[0].h === 0 && oldBoard.board.notes[0].pinned === false && Array.isArray(oldBoard.board.links) && oldBoard.board.links.length === 0);
+  const sized = m.normalizeWorkBoard({ version: 1, notes: [
+    { id: 's1', text: '小宽超高', w: 50, h: 9999 },
+    { id: 's2', text: '坏尺寸', w: 'bad', h: -5 },
+    { id: 's3', text: '太宽太矮', w: 800, h: 10 }
+  ] });
+  check('便签尺寸模型：宽高按最小/最大值收敛（200–560 × 140–520），非法/负值回退默认',
+    sized.board.notes[0].w === m.MIN_NOTE_WIDTH && sized.board.notes[0].h === m.MAX_NOTE_HEIGHT
+    && sized.board.notes[1].w === m.DEFAULT_NOTE_WIDTH && sized.board.notes[1].h === 0
+    && sized.board.notes[2].w === m.MAX_NOTE_WIDTH && sized.board.notes[2].h === m.MIN_NOTE_HEIGHT);
   const linkBoard = m.normalizeWorkBoard({ version: 1, nextZ: 3, notes: [
     { id: 'a', text: 'A', color: 'blue', x: 0.2, y: 0.2, z: 1 },
     { id: 'b', text: 'B', color: 'mint', x: 0.7, y: 0.6, z: 2 }

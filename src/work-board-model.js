@@ -10,6 +10,11 @@ export const WORK_BOARD_EXPORT_APP = 'OMOnewtab';
 export const WORK_BOARD_EXPORT_KIND = 'work-board';
 export const WORK_BOARD_IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 export const MAX_LINKS = 200;
+export const DEFAULT_NOTE_WIDTH = 240;
+export const MIN_NOTE_WIDTH = 200;
+export const MAX_NOTE_WIDTH = 560;
+export const MIN_NOTE_HEIGHT = 140;
+export const MAX_NOTE_HEIGHT = 520;
 
 /**
  * @typedef {{
@@ -19,6 +24,8 @@ export const MAX_LINKS = 200;
  *   x: number,
  *   y: number,
  *   z: number,
+ *   w: number,
+ *   h: number,
  *   pinned: boolean,
  *   createdAt: number,
  *   updatedAt: number
@@ -76,7 +83,7 @@ export function cloneWorkBoard(board) {
     version: WORK_BOARD_SCHEMA_VERSION,
     nextZ: board.nextZ,
     notes: board.notes.map(n => ({
-      id: n.id, text: n.text, color: n.color, x: n.x, y: n.y, z: n.z, pinned: n.pinned === true,
+      id: n.id, text: n.text, color: n.color, x: n.x, y: n.y, z: n.z, w: n.w, h: n.h, pinned: n.pinned === true,
       createdAt: n.createdAt, updatedAt: n.updatedAt
     })),
     links: (board.links || []).map(l => ({ id: l.id, from: l.from, to: l.to, createdAt: l.createdAt }))
@@ -85,7 +92,7 @@ export function cloneWorkBoard(board) {
 
 /**
  * 新建一张便签（调用方负责分配 id/z 与坐标）。
- * @param {{ id: string, text: string, color: string, x: number, y: number, z: number, pinned?: boolean, now?: number }} fields
+ * @param {{ id: string, text: string, color: string, x: number, y: number, z: number, w?: number, h?: number, pinned?: boolean, now?: number }} fields
  * @returns {WorkNote}
  */
 export function makeWorkNote(fields) {
@@ -97,6 +104,8 @@ export function makeWorkNote(fields) {
     x: clampNum(Number.isFinite(fields.x) ? fields.x : 0.45, 0, 1),
     y: clampNum(Number.isFinite(fields.y) ? fields.y : 0.40, 0, 1),
     z: Number.isFinite(fields.z) && fields.z > 0 ? Math.floor(fields.z) : 1,
+    w: clampNum(Number.isFinite(fields.w) ? Number(fields.w) : DEFAULT_NOTE_WIDTH, MIN_NOTE_WIDTH, MAX_NOTE_WIDTH),
+    h: Number.isFinite(fields.h) && Number(fields.h) > 0 ? clampNum(Number(fields.h), MIN_NOTE_HEIGHT, MAX_NOTE_HEIGHT) : 0,
     pinned: fields.pinned === true,
     createdAt: now,
     updatedAt: now
@@ -161,6 +170,8 @@ export function normalizeWorkBoard(raw, now = Date.now()) {
       x: clampNum(Number.isFinite(item.x) ? Number(item.x) : 0.45, 0, 1),
       y: clampNum(Number.isFinite(item.y) ? Number(item.y) : 0.40, 0, 1),
       z: Number.isFinite(item.z) && item.z > 0 ? Math.floor(Number(item.z)) : notes.length + 1,
+      w: clampNum(Number.isFinite(item.w) ? Number(item.w) : DEFAULT_NOTE_WIDTH, MIN_NOTE_WIDTH, MAX_NOTE_WIDTH),
+      h: Number.isFinite(item.h) && Number(item.h) > 0 ? clampNum(Number(item.h), MIN_NOTE_HEIGHT, MAX_NOTE_HEIGHT) : 0,
       pinned: item.pinned === true,
       createdAt: created,
       updatedAt: updated

@@ -968,10 +968,16 @@ body.modal-open { overflow: hidden; }
 .work-link-hit:focus-visible { outline: none; }
 .work-link-group:hover .work-link,
 .work-link-group:focus-within .work-link { stroke: var(--primary); stroke-width: 2.2; }
+.work-link-draft { stroke: var(--primary); stroke-dasharray: 5 4; opacity: 0.85; pointer-events: none; }
 .work-board-canvas.is-linking .note,
 .work-board-canvas.is-linking .note-head { cursor: crosshair; }
+.work-board-canvas.is-link-dragging .note { cursor: crosshair; }
 .note.is-link-source .note-inner {
   outline: 2px dashed var(--primary);
+  outline-offset: 4px;
+}
+.note.is-link-target .note-inner {
+  outline: 2px solid var(--primary);
   outline-offset: 4px;
 }
 
@@ -980,7 +986,8 @@ body.modal-open { overflow: hidden; }
   position: absolute;
   left: 0;
   top: 0;
-  width: min(240px, calc(100vw - 80px));
+  width: 240px;
+  max-width: calc(100vw - 48px);
   min-width: min(200px, calc(100vw - 48px));   /* 最小尺寸：极窄屏也不低于 200px（正常屏宽 240px） */
   z-index: var(--z, 1);
   pointer-events: auto;
@@ -990,6 +997,7 @@ body.modal-open { overflow: hidden; }
 }
 .note-inner {
   position: relative;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   min-height: 140px;   /* 最小尺寸：内容再少也保持一张便签的高度，不缩成细条 */
@@ -1080,7 +1088,29 @@ body.modal-open { overflow: hidden; }
 }
 .note.is-pinned .note-tape { display: none; }
 .note.is-pinned .note-pin { display: block; }
-.note.is-pinned .note-head { cursor: default; }
+.note.is-pinned .note-head { cursor: crosshair; }
+.note.has-custom-size .note-body { max-height: none; min-height: 0; }
+.note.is-resizing { z-index: 999 !important; }
+.note-resize {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  z-index: 4;
+  cursor: nwse-resize;
+  touch-action: none;
+  opacity: 0.35;
+  background: linear-gradient(135deg, transparent 0 46%, rgba(31, 42, 58, 0.36) 46% 54%, transparent 54% 66%, rgba(31, 42, 58, 0.36) 66% 74%, transparent 74%);
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+.note:hover .note-resize,
+.note:focus-within .note-resize { opacity: 0.85; }
+.note-resize:hover { opacity: 1; background-color: rgba(255, 255, 255, 0.4); }
+.note-resize:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; opacity: 1; }
 .note-actions {
   position: absolute;
   top: 4px;

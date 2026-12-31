@@ -2,6 +2,7 @@
 import {
   WORK_BOARD_STORAGE_KEY, MAX_NOTES, MAX_NOTE_TEXT, NOTE_COLORS, WORK_NOTE_EDGE, MAX_LINKS,
   WORK_BOARD_IMPORT_MAX_BYTES,
+  DEFAULT_NOTE_WIDTH, MIN_NOTE_WIDTH, MAX_NOTE_WIDTH, MIN_NOTE_HEIGHT, MAX_NOTE_HEIGHT,
   normalizeNoteColor, normalizeWorkBoard, emptyWorkBoard, cloneWorkBoard, makeWorkNote, makeWorkLink,
   calcNoteRanges, normalizedToPixels, pixelsToNormalized, clampNum,
   serializeWorkBoardExport, parseWorkBoardImport
@@ -56,6 +57,12 @@ export function createWorkBoard(deps) {
   let pendingFocusId = null;
   let drag = null;
   let linkFromId = null;
+  let linkDrag = null;
+  let resize = null;
+  /** @type {{ x: number, y: number } | null} */
+  let draftPos = null;
+  /** @type {string | null} */
+  let draftLinkFrom = null;
   let saving = false;
   let moveSaveTimer = 0;
   let lastWritten = '';
@@ -207,6 +214,61 @@ export function createWorkBoard(deps) {
       : 'link-' + Date.now() + '-' + Math.random().toString(16).slice(2, 8);
   }
 
+  function clampNoteSize(w, h) {
+    const rect = canvas.getBoundingClientRect();
+    const maxW = Math.min(MAX_NOTE_WIDTH, Math.max(MIN_NOTE_WIDTH, rect.width - WORK_NOTE_EDGE * 2));
+    const maxH = Math.min(MAX_NOTE_HEIGHT, Math.max(MIN_NOTE_HEIGHT, rect.height - WORK_NOTE_EDGE * 2));
+    return { w: clampNum(w, MIN_NOTE_WIDTH, maxW), h: clampNum(h, MIN_NOTE_HEIGHT, maxH) };
+  }
+
+  /** 按便签保存的 w / h 设置尺寸；h === 0 表示沿用内容自适应高度（仅保留最小高度 140） */
+  function applyNoteSize(el, inner, note) {
+    el.style.width = (note.w || DEFAULT_NOTE_WIDTH) + 'px';
+    if (note.h > 0) {
+      el.classList.add('has-custom-size');
+      inner.style.height = note.h + 'px';
+    } else {
+      el.classList.remove('has-custom-size');
+      inner.style.height = '';
+    }
+  }
+
+  function anchorPoint(el) {
+    return {
+      x: (el._left || 0) + (el.offsetWidth || DEFAULT_NOTE_WIDTH) / 2,
+      y: (el._top || 0) + 7
+    };
+  }
+
+  function draftPathD(sx, sy, ex, ey) {
+    const dist = Math.hypot(ex - sx, ey - sy);
+    const sag = Math.min(30, Math.max(8, dist * 0.07));
+    const mx = (sx + ex) / 2;
+    const my = (sy + ey) / 2 + sag;
+    return 'M ' + sx.toFixed(1) + ' ' + sy.toFixed(1) + ' Q ' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + ex.toFixed(1) + ' ' + ey.toFixed(1);
+  }
+
+  function draftPosAt(clientX, clientY, offsetY) {
+    const rect = canvas.getBoundingClientRect();
+    const left = clientX - rect.left - DEFAULT_NOTE_WIDTH / 2;
+    const top = clientY - rect.top - offsetY;
+    const { rangeX, rangeY } = calcNoteRanges(rect.width, rect.height, DEFAULT_NOTE_WIDTH, MIN_NOTE_HEIGHT, WORK_NOTE_EDGE);
+    const lc = rangeX > 0 ? clampNum(left, WORK_NOTE_EDGE, WORK_NOTE_EDGE + rangeX) : WORK_NOTE_EDGE;
+    const tc = rangeY > 0 ? clampNum(top, WORK_NOTE_EDGE, WORK_NOTE_EDGE + rangeY) : WORK_NOTE_EDGE;
+    return pixelsToNormalized(lc, tc, rangeX, rangeY, WORK_NOTE_EDGE, 0.45, 0.40);
+  }
+
+  function ensureDraftPath() {
+    let p = linkLayer.querySelector('.work-link-draft');
+    if (!p) {
+      p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('class', 'work-link work-link-draft');
+      p.setAttribute('aria-hidden', 'true');
+      linkLayer.appendChild(p);
+    }
+    return p;
+  }
+
   function updateLinkModeUi() {
     if (linkFromId && !state.notes.some(n => n.id === linkFromId)) linkFromId = null;
     canvas.classList.toggle('is-linking', !!linkFromId);
@@ -296,6 +358,7 @@ export function createWorkBoard(deps) {
 
     const inner = document.createElement('div');
     inner.className = 'note-inner note-' + normalizeNoteColor(note.color);
+    applyNoteSize(el, inner, note);
 
     const head = document.createElement('div');
     head.className = 'note-head';
@@ -334,6 +397,16 @@ export function createWorkBoard(deps) {
 
     inner.appendChild(head);
     inner.appendChild(body);
+
+    const resizeHandle = document.createElement('button');
+    resizeHandle.type = 'button';
+    resizeHandle.className = 'note-resize';
+    resizeHandle.title = '拖动调整便签大小（聚焦后方向键微调）';
+    resizeHandle.setAttribute('aria-label', '调整便签大小');
+    resizeHandle.addEventListener('pointerdown', e => startResize(e, note, el, resizeHandle));
+    resizeHandle.addEventListener('keydown', e => onResizeKeydown(e, note, el));
+    resizeHandle.addEventListener('click', e => e.stopPropagation());
+    inner.appendChild(resizeHandle);
     el.appendChild(inner);
 
     head.addEventListener('pointerdown', e => startDrag(e, note, el));
@@ -392,8 +465,243 @@ export function createWorkBoard(deps) {
   }
 
   function onNoteFocus(note, el) {
-    if (drag) return;   // 拖动按下时由松手操作统一写入
+    if (drag || linkDrag || resize) return;   // 拖动/拉线/调大小期间不触发置前写入
     if (bringToFrontVisual(note, el)) persistFront(note.id);
+  }
+
+  /* ===== 从图钉拉线：按住固定便签的顶部拖出连线；拖到另一张便签上即连接，拖到空白处松开新建便签并自动连好 ===== */
+  function startLinkDrag(e, note, el) {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (linkFromId || drag || resize || linkDrag || !mask.classList.contains('hidden') || readOnly || loadFailed) return;
+    const head = /** @type {any} */ (e.currentTarget);
+    linkDrag = {
+      note, el, head, pointerId: e.pointerId,
+      startX: e.clientX, startY: e.clientY, moved: false, targetId: null
+    };
+    try { el.focus({ preventScroll: true }); } catch (err) { el.focus(); }
+    try { head.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+    head.addEventListener('pointermove', onLinkDragMove);
+    head.addEventListener('pointerup', onLinkDragEnd);
+    head.addEventListener('pointercancel', onLinkDragCancel);
+    head.addEventListener('lostpointercapture', onLinkDragLost);
+    e.preventDefault();
+  }
+
+  function onLinkDragMove(e) {
+    if (!linkDrag || e.pointerId !== linkDrag.pointerId) return;
+    const dx = e.clientX - linkDrag.startX;
+    const dy = e.clientY - linkDrag.startY;
+    if (!linkDrag.moved) {
+      if (Math.hypot(dx, dy) < 6) return;
+      linkDrag.moved = true;
+      linkDrag.el.classList.add('is-link-source');
+      canvas.classList.add('is-link-dragging');
+    }
+    const rect = canvas.getBoundingClientRect();
+    const ex = e.clientX - rect.left;
+    const ey = e.clientY - rect.top;
+    const a = anchorPoint(linkDrag.el);
+    const path = ensureDraftPath();
+    path.setAttribute('d', draftPathD(a.x, a.y, ex, ey));
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const underNote = /** @type {any} */ (under && under.closest ? under.closest('.note') : null);
+    const targetId = underNote && underNote.dataset.id !== linkDrag.note.id ? underNote.dataset.id : null;
+    if (targetId !== linkDrag.targetId) {
+      if (linkDrag.targetId) {
+        const prevEl = noteLayer.querySelector('.note[data-id="' + linkDrag.targetId + '"]');
+        if (prevEl) prevEl.classList.remove('is-link-target');
+      }
+      linkDrag.targetId = targetId;
+      if (targetId) {
+        const nextEl = noteLayer.querySelector('.note[data-id="' + targetId + '"]');
+        if (nextEl) nextEl.classList.add('is-link-target');
+      }
+    }
+    if (e.cancelable) e.preventDefault();
+  }
+
+  function cleanupLinkDrag(d) {
+    d.head.removeEventListener('pointermove', onLinkDragMove);
+    d.head.removeEventListener('pointerup', onLinkDragEnd);
+    d.head.removeEventListener('pointercancel', onLinkDragCancel);
+    d.head.removeEventListener('lostpointercapture', onLinkDragLost);
+    try { d.head.releasePointerCapture(d.pointerId); } catch (err) { /* 忽略 */ }
+    d.el.classList.remove('is-link-source');
+    canvas.classList.remove('is-link-dragging');
+    if (d.targetId) {
+      const t = noteLayer.querySelector('.note[data-id="' + d.targetId + '"]');
+      if (t) t.classList.remove('is-link-target');
+    }
+    const draft = linkLayer.querySelector('.work-link-draft');
+    if (draft) draft.remove();
+  }
+
+  function finishLinkDrag(cancelled, clientX, clientY) {
+    if (!linkDrag) return;
+    const d = linkDrag;
+    linkDrag = null;
+    cleanupLinkDrag(d);
+    if (pendingExternal) { pendingExternal = false; loadBoard(); return; }
+    if (cancelled || !d.moved) return;
+    if (d.targetId) {
+      completeLink(d.note.id, d.targetId);
+      return;
+    }
+    if (typeof clientX !== 'number' || typeof clientY !== 'number') return;
+    const rect = canvas.getBoundingClientRect();
+    const inside = clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
+    if (!inside) return;
+    const under = document.elementFromPoint(clientX, clientY);
+    if (under && under.closest && (under.closest('.note') || under.closest('button'))) return;
+    /* 拖到空白处：在松手位置新建便签，保存后自动与源便签连线（取消编辑则什么都不创建） */
+    draftPos = draftPosAt(clientX, clientY, 7);
+    draftLinkFrom = d.note.id;
+    openEditor(null, addBtn);
+  }
+
+  function onLinkDragEnd(e) {
+    if (!linkDrag || e.pointerId !== linkDrag.pointerId) return;
+    finishLinkDrag(false, e.clientX, e.clientY);
+  }
+  function onLinkDragCancel(e) {
+    if (!linkDrag || e.pointerId !== linkDrag.pointerId) return;
+    finishLinkDrag(true);
+  }
+  function onLinkDragLost(e) {
+    if (!linkDrag || e.pointerId !== linkDrag.pointerId) return;
+    finishLinkDrag(false);
+  }
+
+  /* ===== 拖右下角调整大小（最小 200×140，最大 560×520 且不超出画布） ===== */
+  function startResize(e, note, el, handle) {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (readOnly || loadFailed || !mask.classList.contains('hidden') || linkFromId || drag || linkDrag || resize) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const inner = /** @type {HTMLElement} */ (el.querySelector('.note-inner'));
+    const startW = el.offsetWidth || note.w || DEFAULT_NOTE_WIDTH;
+    const startH = el.offsetHeight || Math.max(note.h || 0, MIN_NOTE_HEIGHT);
+    resize = {
+      note, el, inner, handle, pointerId: e.pointerId,
+      startX: e.clientX, startY: e.clientY, startW, startH,
+      w: startW, h: startH, moved: false
+    };
+    try { handle.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+    handle.addEventListener('pointermove', onResizeMove);
+    handle.addEventListener('pointerup', onResizeEnd);
+    handle.addEventListener('pointercancel', onResizeCancel);
+    handle.addEventListener('lostpointercapture', onResizeLost);
+  }
+
+  function onResizeMove(e) {
+    if (!resize || e.pointerId !== resize.pointerId) return;
+    const dx = e.clientX - resize.startX;
+    const dy = e.clientY - resize.startY;
+    if (!resize.moved) {
+      if (Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+      resize.moved = true;
+      resize.el.classList.add('is-resizing');
+    }
+    const dim = clampNoteSize(resize.startW + dx, resize.startH + dy);
+    resize.w = dim.w;
+    resize.h = dim.h;
+    applyNoteSize(resize.el, resize.inner, { w: dim.w, h: dim.h });
+    positionNoteEl(resize.el, resize.note);
+    renderLinks();
+    if (e.cancelable) e.preventDefault();
+  }
+
+  function cleanupResize(r) {
+    r.handle.removeEventListener('pointermove', onResizeMove);
+    r.handle.removeEventListener('pointerup', onResizeEnd);
+    r.handle.removeEventListener('pointercancel', onResizeCancel);
+    r.handle.removeEventListener('lostpointercapture', onResizeLost);
+    try { r.handle.releasePointerCapture(r.pointerId); } catch (err) { /* 忽略 */ }
+    r.el.classList.remove('is-resizing');
+  }
+
+  function finishResize(cancelled) {
+    if (!resize) return;
+    const r = resize;
+    resize = null;
+    cleanupResize(r);
+    if (cancelled || !r.moved) {
+      applyNoteSize(r.el, r.inner, r.note);
+      positionNoteEl(r.el, r.note);
+      renderLinks();
+      return;
+    }
+    const id = r.note.id;
+    const w = r.w;
+    const h = r.h;
+    pendingFocusId = id;
+    applyOp(working => {
+      const n = working.notes.find(x => x.id === id);
+      if (!n) return { ok: false, reason: 'missing' };
+      n.w = w;
+      n.h = h;
+      n.updatedAt = Date.now();
+      return { ok: true };
+    }).then(res => {
+      if (res.ok) {
+        if (pendingExternal) { pendingExternal = false; loadBoard(); }
+        return;
+      }
+      const n = state.notes.find(x => x.id === id);
+      const el = noteLayer.querySelector('.note[data-id="' + id + '"]');
+      if (n && el) {
+        const inner = /** @type {HTMLElement} */ (el.querySelector('.note-inner'));
+        applyNoteSize(el, inner, n);
+        positionNoteEl(el, n);
+        renderLinks();
+      }
+      toast('调整大小保存失败：' + errorText(res), { type: 'error' });
+    });
+  }
+
+  function onResizeEnd(e) {
+    if (!resize || e.pointerId !== resize.pointerId) return;
+    finishResize(false);
+  }
+  function onResizeCancel(e) {
+    if (!resize || e.pointerId !== resize.pointerId) return;
+    finishResize(true);
+  }
+  function onResizeLost(e) {
+    if (!resize || e.pointerId !== resize.pointerId) return;
+    finishResize(false);
+  }
+
+  function onResizeKeydown(e, note, el) {
+    let dw = 0, dh = 0;
+    const step = e.shiftKey ? 32 : 8;
+    if (e.key === 'ArrowLeft') dw = -step;
+    else if (e.key === 'ArrowRight') dw = step;
+    else if (e.key === 'ArrowUp') dh = -step;
+    else if (e.key === 'ArrowDown') dh = step;
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (readOnly || loadFailed) return;
+    const curW = el.offsetWidth || note.w || DEFAULT_NOTE_WIDTH;
+    const curH = el.offsetHeight || Math.max(note.h || 0, MIN_NOTE_HEIGHT);
+    const dim = clampNoteSize(curW + dw, curH + dh);
+    const id = note.id;
+    pendingFocusId = id;
+    applyOp(working => {
+      const n = working.notes.find(x => x.id === id);
+      if (!n) return { ok: false, reason: 'missing' };
+      n.w = dim.w;
+      n.h = dim.h;
+      n.updatedAt = Date.now();
+      return { ok: true };
+    }).then(res => {
+      if (!res.ok) { toast('调整大小保存失败：' + errorText(res), { type: 'error' }); return; }
+      const hEl = /** @type {HTMLElement | null} */ (noteLayer.querySelector('.note[data-id="' + id + '"] .note-resize'));
+      if (hEl && typeof hEl.focus === 'function') {
+        try { hEl.focus({ preventScroll: true }); } catch (err) { hEl.focus(); }
+      }
+    });
   }
 
   /* ===== 拖动与键盘移动 ===== */
@@ -401,8 +709,8 @@ export function createWorkBoard(deps) {
     if (e.button !== undefined && e.button !== 0) return;
     if (e.target && e.target.closest && e.target.closest('button')) return;
     if (linkFromId) return;
-    if (note.pinned) return;
-    if (drag || !mask.classList.contains('hidden') || readOnly || loadFailed) return;
+    if (drag || resize || linkDrag || !mask.classList.contains('hidden') || readOnly || loadFailed) return;
+    if (note.pinned) { startLinkDrag(e, note, el); return; }
     const rect = canvas.getBoundingClientRect();
     const w = el.offsetWidth || 240;
     const h = el.offsetHeight || 140;
@@ -596,6 +904,7 @@ export function createWorkBoard(deps) {
     cancelLinkMode();
     const note = noteId ? state.notes.find(n => n.id === noteId) : null;
     if (noteId && !note) { toast('便签已不存在', { type: 'error' }); return; }
+    if (note) { draftPos = null; draftLinkFrom = null; }
     editingId = note ? note.id : null;
     opener = sourceEl || document.activeElement;
     editingOldPos = null;
@@ -624,6 +933,8 @@ export function createWorkBoard(deps) {
     document.body.classList.remove('modal-open');
     editingId = null;
     editingOldPos = null;
+    draftPos = null;
+    draftLinkFrom = null;
     if (restoreFocus) {
       const target = opener && (typeof document.contains !== 'function' || document.contains(opener)) ? opener : addBtn;
       try { target.focus({ preventScroll: true }); } catch (e) { try { target.focus(); } catch (e2) { /* 忽略 */ } }
@@ -646,6 +957,8 @@ export function createWorkBoard(deps) {
     const checked = colorRadios().find(r => r.checked);
     const color = normalizeNoteColor(checked ? checked.value : 'blue');
     const now = Date.now();
+    const customPos = draftPos ? { x: draftPos.x, y: draftPos.y } : null;
+    const linkFrom = draftLinkFrom;
     saving = true;
     saveBtn.disabled = true;
     try {
@@ -689,16 +1002,25 @@ export function createWorkBoard(deps) {
       } else {
         if (state.notes.length >= MAX_NOTES) { setError('便签数量已达上限（' + MAX_NOTES + ' 张）'); return; }
         const id = makeId();
+        const count = state.notes.length;
+        const pos = customPos || {
+          x: clampNum(0.42 + (count % 5) * 0.06, 0.06, 0.88),
+          y: clampNum(0.40 + (count % 5) * 0.07, 0.08, 0.78)
+        };
+        let linkCreated = false;
         const res = await applyOp(working => {
           if (working.notes.length >= MAX_NOTES) return { ok: false, reason: 'limit' };
-          const count = working.notes.length;
           const note = makeWorkNote({
             id, text, color,
-            x: clampNum(0.42 + (count % 5) * 0.06, 0.06, 0.88),
-            y: clampNum(0.40 + (count % 5) * 0.07, 0.08, 0.78),
+            x: pos.x,
+            y: pos.y,
             z: working.nextZ++, now
           });
           working.notes.push(note);
+          if (linkFrom && linkFrom !== id && working.notes.some(n => n.id === linkFrom) && working.links.length < MAX_LINKS) {
+            working.links.push(makeWorkLink({ id: makeLinkId(), from: linkFrom, to: id, now }));
+            linkCreated = true;
+          }
           return { ok: true, result: note };
         });
         if (!res.ok) { setError('保存失败：' + errorText(res)); return; }
@@ -707,7 +1029,7 @@ export function createWorkBoard(deps) {
         closeEditor(false);
         renderAndPosition();
         focusNote(id);
-        toast('已贴到工作页');
+        toast(linkCreated ? '已贴到工作页并连好线' : '已贴到工作页');
       }
     } finally {
       saving = false;
@@ -1048,7 +1370,7 @@ export function createWorkBoard(deps) {
     } else if (lastWritten && JSON.stringify(newVal) === lastWritten) {
       return;   // 本页自己写入引发的 onChanged：去重
     }
-    if (!mask.classList.contains('hidden') || drag) {
+    if (!mask.classList.contains('hidden') || drag || linkDrag || resize) {
       pendingExternal = true;
       if (!mask.classList.contains('hidden')) setError('其他标签页已更新，保存将覆盖该便签');
       return;
@@ -1063,6 +1385,8 @@ export function createWorkBoard(deps) {
     syncBoardActions();
     addBtn.addEventListener('click', () => {
       if (loadFailed) { loadBoard(); return; }
+      draftPos = null;
+      draftLinkFrom = null;
       openEditor(null, addBtn);
     });
     exportBtn.addEventListener('click', () => { exportToFile(); });
@@ -1080,6 +1404,14 @@ export function createWorkBoard(deps) {
       const target = /** @type {Element} */ (e.target);
       if (target && typeof target.closest === 'function' && target.closest('.note')) return;
       cancelLinkMode();
+    });
+    canvas.addEventListener('dblclick', e => {
+      if (readOnly || loadFailed || !mask.classList.contains('hidden') || linkFromId || drag || resize || linkDrag) return;
+      const target = /** @type {Element} */ (e.target);
+      if (target && typeof target.closest === 'function' && (target.closest('.note') || target.closest('button'))) return;
+      draftPos = draftPosAt(e.clientX, e.clientY, 24);
+      draftLinkFrom = null;
+      openEditor(null, addBtn);
     });
     retryBtn.addEventListener('click', () => { loadBoard(); });
     cancelBtn.addEventListener('click', () => closeEditor(true));
@@ -1110,9 +1442,9 @@ export function createWorkBoard(deps) {
       document.fonts.ready.then(() => positionSoon());
     }
     if (typeof ResizeObserver === 'function') {
-      new ResizeObserver(() => { if (!drag) positionAllNotes(); }).observe(canvas);
+      new ResizeObserver(() => { if (!drag && !resize && !linkDrag) positionAllNotes(); }).observe(canvas);
     } else {
-      window.addEventListener('resize', () => { if (!drag) positionAllNotes(); });
+      window.addEventListener('resize', () => { if (!drag && !resize && !linkDrag) positionAllNotes(); });
     }
     if (chrome.storage && chrome.storage.onChanged && typeof chrome.storage.onChanged.addListener === 'function') {
       chrome.storage.onChanged.addListener(handleStorageChanged);
@@ -1132,6 +1464,10 @@ export function createWorkBoard(deps) {
     cancelDrag: () => endDrag(true),
     isLinking: () => Boolean(linkFromId),
     cancelLinkMode,
+    isLinkDragging: () => Boolean(linkDrag),
+    cancelLinkDrag: () => finishLinkDrag(true),
+    isResizing: () => Boolean(resize),
+    cancelResize: () => finishResize(true),
     exportWorkBoardJSON,
     exportToFile,
     importWorkBoardText,
