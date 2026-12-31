@@ -134,28 +134,22 @@
   </section>
 
   <!-- 第四页：私人（左工具B / 右工具C） -->
-  <section id="pagePrivate" class="page page-private" aria-label="私人页">
-    <div class="page-inner">
-      <div class="cols">
-        <aside class="col col-left">
-          <div class="side-block">
-            <div class="tool-head">
-              <span class="list-title" id="privateToolsTitle">工具B</span>
-            </div>
-            <div id="privateTools" class="tool-list"></div>
-          </div>
-        </aside>
-        <aside class="col col-right">
-          <div class="side-block">
-            <div class="tool-head">
-              <span class="list-title" id="privateToolsCTitle">工具C</span>
-            </div>
-            <div id="privateToolsC" class="tool-list"></div>
-          </div>
-        </aside>
+<section id="pagePrivate" class="page page-private" aria-label="私人页">
+  <div class="page-inner">
+    <div class="private-shell">
+      <div class="private-mode-switch" role="group" aria-label="私人页显示模式">
+        <button id="privateModeSurface" class="private-mode-btn is-active" type="button" data-mode="surface" aria-pressed="true" aria-controls="privateTools" title="表模式：显示表模式文件夹的书签">表模式</button>
+        <button id="privateModeInner" class="private-mode-btn" type="button" data-mode="inner" aria-pressed="false" aria-controls="privateTools" title="里模式：显示里模式文件夹的书签">里模式</button>
       </div>
+      <aside class="side-block private-block">
+        <div class="tool-head">
+          <span class="list-title" id="privateToolsTitle">工具B</span>
+        </div>
+        <div id="privateTools" class="tool-list"></div>
+      </aside>
     </div>
-  </section>
+  </div>
+</section>
 
   <!-- 页面指示点 -->
   <nav id="pageNav" class="page-dots" aria-label="页面切换">
@@ -223,14 +217,14 @@
             <select id="setWorkFolder" aria-label="首页工具文件夹"></select>
           </div>
           <div class="settings-row">
-            <label for="setPrivateFolder">私人页左栏工具文件夹</label>
-            <select id="setPrivateFolder" aria-label="私人页左栏工具文件夹"></select>
+            <label for="setSurfaceFolder">表模式文件夹</label>
+            <select id="setSurfaceFolder" aria-label="表模式文件夹"></select>
           </div>
           <div class="settings-row">
-            <label for="setToolcFolder">私人页右栏工具文件夹</label>
-            <select id="setToolcFolder" aria-label="私人页右栏工具文件夹"></select>
+            <label for="setInnerFolder">里模式文件夹</label>
+            <select id="setInnerFolder" aria-label="里模式文件夹"></select>
           </div>
-          <p class="settings-hint">从书签文件夹里选择即可（显示完整路径，无需手打名称）；位置兜底只看书签栏里第 1/2/3 个「带书签」的文件夹，「只按位置」时名称不生效。</p>
+          <p class="settings-hint">从书签文件夹里选择即可（显示完整路径，无需手打名称）；首页用第一个，私人页表/里模式分别用第二、三个。位置兜底只看书签栏里第 1/2/3 个「带书签」的文件夹，「只按位置」时名称不生效。</p>
         </section>
         <section class="settings-group">
           <h4>隐私</h4>

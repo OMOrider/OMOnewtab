@@ -1506,44 +1506,71 @@ body.modal-open { overflow: hidden; }
   width: 100%;
 }
 
-/* 私人页（第四页）：工具B / 工具C 两栏居中对称（收藏夹已移到收藏页） */
+/* 私人页（第四页）：表 / 里模式切换，一次只显示一个文件夹（收藏夹已移到收藏页） */
 .page-private { align-items: flex-start; }
 .page-private .page-inner {
   max-width: none;
   padding: var(--pad-y) clamp(16px, 3vw, 28px);   /* 左右对称留白 */
-}
-.page-private .cols {
-  grid-template-columns: repeat(2, var(--side-w));
+  display: flex;
   justify-content: center;
-  gap: clamp(48px, 12vw, 180px);
 }
-
-/* 左右侧栏容器：左栏工具B、右栏工具C（各一块，占满栏高、各自独立滚动） */
-/* 注意：必须用固定 height（不是 max-height）——grid 行高由内容决定，
- * 子区块 flex-basis 0 会反向把内容高度算成 0，整列塌陷 */
-.page-private .col-left,
-.page-private .col-right {
-  position: sticky;
-  top: var(--pad-y);
-  height: calc(100vh - var(--pad-y) * 2);   /* 上下各留一个 --pad-y 内边距 */
+.private-shell {
+  width: min(320px, 100%);
+  height: calc(100vh - var(--pad-y) * 2);   /* 与页面上下留白一致，内容超出时面板内滚动 */
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  overflow: hidden;
+  gap: 14px;
+  min-height: 0;
 }
 
-/* 独立区块：占满所在栏的可用高度，内容超出时栏内滚动 */
-.page-private .col-left .side-block,
-.page-private .col-right .side-block {
+/* 表 / 里模式分段开关 */
+.private-mode-switch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 8px rgba(34, 68, 110, 0.06);
+  flex-shrink: 0;
+}
+.private-mode-btn {
+  flex: 1 1 0;
+  height: 34px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-sub);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease, box-shadow .16s ease;
+}
+.private-mode-btn:hover:not(.is-active) { color: var(--text); background: rgba(24, 95, 165, 0.06); }
+.private-mode-btn.is-active,
+.private-mode-btn[aria-pressed="true"] {
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 4px 10px rgba(24, 95, 165, 0.22);
+}
+.private-mode-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* 当前模式的文件夹面板：占满剩余高度，内容超出时面板内滚动 */
+.private-block {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
   padding-right: 2px;
 }
-
-.page-private .col-left .side-block::-webkit-scrollbar,
-.page-private .col-right .side-block::-webkit-scrollbar { display: none; }
+.private-block::-webkit-scrollbar { display: none; }
 
 
 .page-home, .page-favs, .page-private { align-items: flex-start; }   /* 顶部对齐：内容固定，不随 flex 居中移动 */
@@ -1637,8 +1664,7 @@ body.modal-open { overflow: hidden; }
 }
 
 /* 左右侧栏标题：统一固定表头（滚动时标题不动）+ 毛玻璃背景 + 列表左对齐 */
-.page-private .col-left .tool-head,
-.page-private .col-right .tool-head {
+.private-block .tool-head {
   justify-content: flex-start;
   position: sticky;
   top: 0;
@@ -1649,8 +1675,7 @@ body.modal-open { overflow: hidden; }
   backdrop-filter: blur(6px);
 }
 
-.page-private .col-left .tool-list,
-.page-private .col-right .tool-list { max-width: none; }
+.private-block .tool-list { max-width: none; }
 
 .empty-hint.side {
   padding: 14px 4px;
@@ -1677,25 +1702,19 @@ body.modal-open { overflow: hidden; }
 .board-corner-tools { right: 162px; bottom: 20px; gap: 8px; }
 .board-mode-btn { width: 40px; height: 40px; border-radius: 10px; }
 .board-mode-btn svg { width: 18px; height: 18px; }
-  .page-private .cols {
-    grid-template-columns: minmax(0, 320px);
-    justify-content: center;
-    gap: 14px;
-  }
-  .page-private .col-left,
-  .page-private .col-right {
-    position: static;
-    height: auto;
-    overflow: visible;
-  }
-  .page-private .col-left .side-block,
-  .page-private .col-right .side-block {
-    flex: none;
-    max-height: none;
-    overflow: visible;
-    -webkit-mask-image: none;
-    mask-image: none;
-  }
+.private-shell {
+  position: static;
+  width: min(360px, 100%);
+  height: auto;
+  overflow: visible;
+}
+.private-block {
+  flex: none;
+  max-height: none;
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
   /* 窄屏（≤880px）改回原生文档滚动：
    * 收藏列表不再限制高度、也不再自己滚动，整页交给浏览器滚动；
    * 同时恢复滚动条，避免长页面看不出滚动位置。 */

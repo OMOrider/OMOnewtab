@@ -443,12 +443,12 @@ check('工作页提供导出/导入 JSON 入口：本地下载与本地文件选
     /<div id="settingsMask"[^>]*class="modal-mask hidden"/.test(html)
     && /id="settingsTitle"/.test(html)
     && /role="dialog" aria-modal="true" aria-labelledby="settingsTitle"/.test(html)
-    && ['setSearchBookmarks', 'setFaviconCdn', 'setToolSource', 'setWorkFolder', 'setPrivateFolder', 'setToolcFolder', 'setReset', 'setCancel', 'setSave'].every(id => html.includes('id="' + id + '"'))
+    && ['setSearchBookmarks', 'setFaviconCdn', 'setToolSource', 'setWorkFolder', 'setSurfaceFolder', 'setInnerFolder', 'setReset', 'setCancel', 'setSave'].every(id => html.includes('id="' + id + '"'))
     && !/id="setSearchEngine"|id="setRecentDays"|最近添加/.test(html));
   check('设置弹窗三个工具文件夹改为下拉选择',
     /<select id="setWorkFolder" aria-label="首页工具文件夹"><\/select>/.test(html)
-    && /<select id="setPrivateFolder"[^>]*><\/select>/.test(html)
-    && /<select id="setToolcFolder"[^>]*><\/select>/.test(html));
+    && /<select id="setSurfaceFolder"[^>]*><\/select>/.test(html)
+    && /<select id="setInnerFolder"[^>]*><\/select>/.test(html));
   check('齿轮改为页内弹窗，不再跳转扩展选项页', !/openOptionsPage/.test(read('../newtab.js')) && !/options\.html/.test(read('../newtab.js')));
   check('设置弹窗有自适应宽度与既有配色样式', /\.settings-modal\s*\{[^}]*width:\s*560px/.test(css) && /\.settings-row\s*\{[^}]*grid-template-columns:\s*168px/.test(css));
 }
@@ -457,6 +457,26 @@ check('工作页提供导出/导入 JSON 入口：本地下载与本地文件选
 check('启动 getTree 次数 = 1', treeCalls === 1, String(treeCalls));
 check('工具A 面板已渲染', byId.get('workTools').children.length > 0, String(byId.get('workTools').children.length));
 check('工具B 面板已渲染', byId.get('privateTools').children.length > 0, String(byId.get('privateTools').children.length));
+{
+  const surf = byId.get('privateModeSurface');
+  const inn = byId.get('privateModeInner');
+  check('私人页默认表模式：表按钮按下、面板标题指向表模式文件夹',
+    t.getPrivateMode() === 'surface' && surf.getAttribute('aria-pressed') === 'true' && inn.getAttribute('aria-pressed') === 'false'
+    && surf.classList.contains('is-active') && !inn.classList.contains('is-active')
+    && byId.get('privateToolsTitle').textContent === '工具B', byId.get('privateToolsTitle').textContent);
+  await t.setPrivateMode('inner');
+  check('切到里模式：写入 chrome.storage.local 并即时切换文件夹标题',
+    t.getPrivateMode() === 'inner' && localValues[t.PRIVATE_MODE_KEY] === 'inner'
+    && surf.getAttribute('aria-pressed') === 'false' && inn.getAttribute('aria-pressed') === 'true'
+    && byId.get('privateToolsTitle').textContent === '工具C', byId.get('privateToolsTitle').textContent);
+  await t.loadPrivateMode();
+  check('重新打开页面（loadPrivateMode）读回上次选择的里模式', t.getPrivateMode() === 'inner' && inn.getAttribute('aria-pressed') === 'true');
+  localValues[t.PRIVATE_MODE_KEY] = 'surface';
+  storageChangeListeners.forEach(fn => fn({ [t.PRIVATE_MODE_KEY]: { newValue: 'surface' } }, 'local'));
+  await tick();
+  check('其他标签页切换表/里模式时当前页跟随更新', t.getPrivateMode() === 'surface' && surf.getAttribute('aria-pressed') === 'true' && byId.get('privateToolsTitle').textContent === '工具B');
+  check('表/里模式非法值回退表模式', t.normalizePrivateMode('inner') === 'inner' && t.normalizePrivateMode('bogus') === 'surface' && t.normalizePrivateMode(undefined) === 'surface');
+}
 
 // —— renderTree 的 force 语义 ——
 const before = treeCalls;
@@ -690,18 +710,19 @@ check('设置默认值：在线图标关闭 / 搜索显示收藏开启 / auto，
   const fav = html.slice(favStart, html.indexOf('</section>', favStart));
   const priStart = html.indexOf('id="pagePrivate"');
   const pri = html.slice(priStart, html.indexOf('</section>', priStart));
-  const right = pri.slice(pri.indexOf('class="col col-right"'));
   check('收藏页（第三页）承载收藏夹管理栏',
     /class="col col-main"[\s\S]*?id="bookmarkList"[\s\S]*?id="emptyHint"/.test(fav)
     && ['btnNew', 'btnView', 'multiBar', 'sortSel'].every(id => fav.includes('id="' + id + '"'))
-    && !/id="privateTools"|id="privateToolsC"/.test(fav));
-  check('私人页（第四页）左栏工具B、右栏工具C，收藏夹与最近添加栏已不在私人页',
-    /id="privateToolsTitle"/.test(pri) && /id="privateToolsCTitle"[\s\S]*?id="privateToolsC"/.test(right)
-    && !/id="bookmarkList"|id="multiBar"|id="btnNew"/.test(pri)
+    && !/id="privateTools"/.test(fav));
+  check('私人页（第四页）改为表/里模式切换单个文件夹，收藏夹与最近添加栏已不在私人页',
+    /id="privateModeSurface"/.test(pri) && /id="privateModeInner"/.test(pri)
+    && /id="privateToolsTitle"/.test(pri) && /id="privateTools"[^>]*class="tool-list"/.test(pri)
+    && !/privateToolsC|col-left|col-right|bookmarkList|multiBar|btnNew/.test(pri)
     && !/rightRecent|最近添加/.test(html) && !/renderRightPanel|renderRecent|recentDays/.test(code));
-  check('私人页左右栏各有独立滚动区块，右栏工具C纳入滚轮捕获范围',
-    /\.page-private \.col-left \.side-block,\s*\.page-private \.col-right \.side-block\s*\{[^}]*overflow-y:\s*auto/.test(css)
-    && /\.page-private \.col-right \.side-block, \.page-favs \.bm-list, \.page-private \.col-right'/.test(code));
+  check('私人页当前文件夹面板独立滚动，并纳入滚轮捕获与链式滚动拦截',
+    /\.private-block\s*\{[^}]*overflow-y:\s*auto/.test(css)
+    && /\.page-private \.private-block, \.page-favs \.bm-list'/.test(code)
+    && /scrollable\.closest\('\.page-private \.private-block'\)/.test(code));
   check('收藏页单栏居中 + 收藏列表独立滚动',
     /\.page-favs \.cols\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*760px\)/.test(css)
     && /\.page-favs \.bm-list\s*\{[^}]*max-height:\s*calc\(100vh/.test(css));
@@ -947,11 +968,11 @@ check('manifest 声明 storage 权限与 options_ui',
   Array.isArray(manifest.permissions) && manifest.permissions.includes('storage')
   && manifest.options_ui && manifest.options_ui.page === 'options.html');
 check('选项页含全部配置项',
-  ['searchBookmarks', 'faviconCdn', 'toolSource', 'workFolder', 'privateFolder', 'toolcFolder'].every(id => new RegExp('id="' + id + '"').test(optionsHtml))
+  ['searchBookmarks', 'faviconCdn', 'toolSource', 'workFolder', 'surfaceFolder', 'innerFolder'].every(id => new RegExp('id="' + id + '"').test(optionsHtml))
   && !/searchEngine|默认搜索引擎|前缀/.test(optionsHtml + optionsJs)
   && !/id="recentDays"|最近添加/.test(optionsHtml));
 check('选项页工具文件夹也是下拉选择',
-  ['workFolder', 'privateFolder', 'toolcFolder'].every(id => new RegExp('<select id="' + id + '"></select>').test(optionsHtml)));
+  ['workFolder', 'surfaceFolder', 'innerFolder'].every(id => new RegExp('<select id="' + id + '"></select>').test(optionsHtml)));
 check('选项页文件夹下拉来自 chrome.bookmarks.getTree 并保留当前值',
   /chrome\.bookmarks\.getTree/.test(optionsJs) && /collectFolders/.test(optionsJs) && /未在书签中找到/.test(optionsJs));
 check('选项页把在线图标保存为布尔值', /faviconCdn:\s*\$\('faviconCdn'\)\.checked/.test(optionsJs) && /faviconCdn\s*=\s*s\.faviconCdn === true/.test(optionsJs));
@@ -1021,18 +1042,18 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
   filed('setFaviconCdn').checked = true;
   filed('setToolSource').value = 'name';
   filed('setWorkFolder').value = '目录';
-  filed('setPrivateFolder').value = '其他书签';
-  filed('setToolcFolder').value = '书签栏';
+filed('setSurfaceFolder').value = '其他书签';
+filed('setInnerFolder').value = '书签栏';
   submitSettings();
   await tick(); await tick(); await tick();
   check('保存设置：写入 chrome.storage.sync 且只写一次干净对象',
-    JSON.stringify(syncValues) === JSON.stringify({ faviconCdn: true, searchBookmarks: false, workFolder: '目录', privateFolder: '其他书签', toolcFolder: '书签栏', toolSource: 'name' })
+JSON.stringify(syncValues) === JSON.stringify({ faviconCdn: true, searchBookmarks: false, workFolder: '目录', surfaceFolder: '其他书签', innerFolder: '书签栏', toolSource: 'name' })
     && !('recentDays' in syncValues) && !('searchEngine' in syncValues),
     JSON.stringify(syncValues));
   check('保存设置：就地更新 settings 并即时生效',
     t.settings.faviconCdn === true && t.settings.searchBookmarks === false && !('searchEngine' in t.settings)
     && t.settings.toolSource === 'name' && t.settings.workFolder === '目录'
-    && t.settings.privateFolder === '其他书签' && t.settings.toolcFolder === '书签栏', JSON.stringify(t.settings));
+  && t.settings.surfaceFolder === '其他书签' && t.settings.innerFolder === '书签栏', JSON.stringify(t.settings));
   check('保存设置：弹窗关闭并归还焦点到齿轮',
     mask.classList.contains('hidden') && document.activeElement === byId.get('workSettings'));
   check('保存设置：弹出已保存 Toast',
@@ -1046,8 +1067,8 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
   byId.get('setReset').click();
   check('恢复默认：只回填默认值到表单，不立即写存储',
     filed('setSearchBookmarks').checked === true && filed('setFaviconCdn').checked === false && filed('setToolSource').value === 'auto'
-    && filed('setWorkFolder').value === '工具A' && filed('setPrivateFolder').value === '工具B'
-    && filed('setToolcFolder').value === '工具C'
+  && filed('setWorkFolder').value === '工具A' && filed('setSurfaceFolder').value === '工具B'
+  && filed('setInnerFolder').value === '工具C'
     && t.settings.faviconCdn === true
     && t.settings.searchBookmarks === false
     && syncValues.faviconCdn === true);
@@ -1114,10 +1135,11 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
   check('滚轮测试后关闭设置弹窗', mask.classList.contains('hidden'));
 }
 
-const norm = t.normalizeSettings({ searchEngine: 'google', recentDays: '999', faviconCdn: 'yes', toolSource: 'bad', workFolder: '  ', privateFolder: '我的B' });
-check('非法设置回退默认，旧数据里的 searchEngine / recentDays 被忽略',
+const norm = t.normalizeSettings({ searchEngine: 'google', recentDays: '999', faviconCdn: 'yes', toolSource: 'bad', workFolder: '  ', surfaceFolder: '我的B', innerFolder: '  ', privateFolder: '旧B', toolcFolder: '旧C' });
+check('非法设置回退默认，旧数据里的 searchEngine / recentDays / privateFolder / toolcFolder 被忽略',
   !('searchEngine' in norm) && norm.toolSource === 'auto' && !('recentDays' in norm)
-  && norm.workFolder === '工具A' && norm.privateFolder === '我的B' && norm.faviconCdn === false && norm.searchBookmarks === true, JSON.stringify(norm));
+  && !('privateFolder' in norm) && !('toolcFolder' in norm)
+  && norm.workFolder === '工具A' && norm.surfaceFolder === '我的B' && norm.innerFolder === '工具C' && norm.faviconCdn === false && norm.searchBookmarks === true, JSON.stringify(norm));
 check('faviconCdn 只认显式 true', t.normalizeSettings({ faviconCdn: true }).faviconCdn === true && t.normalizeSettings({}).faviconCdn === false);
 check('searchBookmarks 默认开启、只认显式 false 关闭', t.normalizeSettings({}).searchBookmarks === true && t.normalizeSettings({ searchBookmarks: false }).searchBookmarks === false);
 

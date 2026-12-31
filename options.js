@@ -7,8 +7,8 @@ const DEFAULTS = {
   faviconCdn: false,
   searchBookmarks: true,
   workFolder: '工具A',
-  privateFolder: '工具B',
-  toolcFolder: '工具C',
+  surfaceFolder: '工具B',
+  innerFolder: '工具C',
   toolSource: 'auto'
 };
 const SOURCES = ['auto', 'name', 'position'];
@@ -24,8 +24,8 @@ function normalize(raw) {
   out.faviconCdn = s.faviconCdn === true;
   out.searchBookmarks = s.searchBookmarks !== false;
   out.workFolder = String(s.workFolder || '').trim() || DEFAULTS.workFolder;
-  out.privateFolder = String(s.privateFolder || '').trim() || DEFAULTS.privateFolder;
-  out.toolcFolder = String(s.toolcFolder || '').trim() || DEFAULTS.toolcFolder;
+  out.surfaceFolder = String(s.surfaceFolder || '').trim() || DEFAULTS.surfaceFolder;
+  out.innerFolder = String(s.innerFolder || '').trim() || DEFAULTS.innerFolder;
   out.toolSource = SOURCES.indexOf(s.toolSource) >= 0 ? s.toolSource : DEFAULTS.toolSource;
   return out;
 }
@@ -35,8 +35,8 @@ function fill(s) {
   $('searchBookmarks').checked = s.searchBookmarks !== false;
   $('toolSource').value = s.toolSource;
   fillFolderSelect('workFolder', s.workFolder);
-  fillFolderSelect('privateFolder', s.privateFolder);
-  fillFolderSelect('toolcFolder', s.toolcFolder);
+  fillFolderSelect('surfaceFolder', s.surfaceFolder);
+  fillFolderSelect('innerFolder', s.innerFolder);
 }
 
 /* 列出书签文件夹：跳过移动设备书签（id 3）与书签节点；按标题去重，与主页面 findFolder 首次命中一致 */
@@ -116,7 +116,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('form').addEventListener('submit', async e => {
     e.preventDefault();
-    if (!$('workFolder').value.trim() || !$('privateFolder').value.trim() || !$('toolcFolder').value.trim()) {
+    if (!$('workFolder').value.trim() || !$('surfaceFolder').value.trim() || !$('innerFolder').value.trim()) {
       setStatus('工具文件夹名不能为空', 'error');
       return;
     }
@@ -125,8 +125,8 @@ document.addEventListener('DOMContentLoaded', () => {
       searchBookmarks: $('searchBookmarks').checked,
       toolSource: $('toolSource').value,
       workFolder: $('workFolder').value,
-      privateFolder: $('privateFolder').value,
-      toolcFolder: $('toolcFolder').value
+      surfaceFolder: $('surfaceFolder').value,
+      innerFolder: $('innerFolder').value
     });
     fill(s);
     await save(s, '已保存，新标签页会自动应用');

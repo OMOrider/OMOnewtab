@@ -250,7 +250,7 @@ try {
   await sleep(1400);
   await shot('02-favs.png', 1440, 1000);
 
-  // 第四页：私人页（工具B / 工具C）
+// 第四页：私人页（表 / 里模式，默认停在表模式=工具B）
   await ev(`document.querySelector('#pageNav button[data-target="pagePrivate"]').click()`);
   await sleep(1400);
   await shot('03-private.png', 1440, 1000);

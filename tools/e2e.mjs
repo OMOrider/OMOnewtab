@@ -450,7 +450,7 @@ try {
   check('设置弹窗自动聚焦首项且按当前设置回填（默认搜索引擎与最近添加天数设置已移除）', modalOpen.active === 'setSearchBookmarks' && modalOpen.hasEngine === false && modalOpen.hasRecent === false && modalOpen.searchBookmarks === true && modalOpen.cdn === false && modalOpen.workFolder === '工具A', JSON.stringify(modalOpen));
   const settingsFonts = JSON.parse(await ev(`JSON.stringify({ title: getComputedStyle(document.querySelector('#settingsTitle')).fontFamily, label: getComputedStyle(document.querySelector('.settings-row label')).fontFamily, check: getComputedStyle(document.querySelector('.settings-check span')).fontFamily, source: getComputedStyle(document.getElementById('setToolSource')).fontFamily, folder: getComputedStyle(document.getElementById('setWorkFolder')).fontFamily })`));
   check('设置弹窗：标题 / 标签 / 复选框 / 来源策略用 Sarasa UI SC，文件夹下拉数据用系统字体', /Sarasa UI SC/.test(settingsFonts.title) && /Sarasa UI SC/.test(settingsFonts.label) && /Sarasa UI SC/.test(settingsFonts.check) && /Sarasa UI SC/.test(settingsFonts.source) && !/Sarasa UI SC/.test(settingsFonts.folder), JSON.stringify(settingsFonts));
-  const folderSelects = JSON.parse(await ev(`JSON.stringify(['setWorkFolder', 'setPrivateFolder', 'setToolcFolder'].map(id => { const s = document.getElementById(id); return { id, tag: s.tagName, value: s.value, options: [...s.options].map(o => ({ v: o.value, t: o.textContent })) }; }))`));
+  const folderSelects = JSON.parse(await ev(`JSON.stringify(['setWorkFolder', 'setSurfaceFolder', 'setInnerFolder'].map(id => { const s = document.getElementById(id); return { id, tag: s.tagName, value: s.value, options: [...s.options].map(o => ({ v: o.value, t: o.textContent })) }; }))`));
   check('工具文件夹是下拉选择：列出书签文件夹（带路径、剔除移动设备、保留当前值）',
     folderSelects.every(s => s.tag === 'SELECT')
     && folderSelects[0].options.some(o => o.v === '资料夹' && o.t === '书签栏 / 资料夹')
@@ -468,10 +468,10 @@ try {
   check('设置弹窗校验空文件夹名：留在弹窗、聚焦对应输入框、不写存储', !modalEmpty.hidden && modalEmpty.status.includes('工具文件夹名不能为空') && modalEmpty.sets === 0 && modalEmpty.active === 'setWorkFolder', JSON.stringify(modalEmpty));
 
   // 合法保存：页内即时应用（不刷新）、关闭弹窗、焦点归还齿轮、Toast 提示
-  await ev(`window.__modalMarker = 'kept'; document.getElementById('setSearchBookmarks').checked = false; document.getElementById('setFaviconCdn').checked = true; document.getElementById('setToolSource').value = 'auto'; document.getElementById('setWorkFolder').value = '资料夹'; document.getElementById('setPrivateFolder').value = '其他书签'; document.getElementById('setToolcFolder').value = '书签栏'; document.getElementById('setSave').click()`);
+  await ev(`window.__modalMarker = 'kept'; document.getElementById('setSearchBookmarks').checked = false; document.getElementById('setFaviconCdn').checked = true; document.getElementById('setToolSource').value = 'auto'; document.getElementById('setWorkFolder').value = '资料夹'; document.getElementById('setSurfaceFolder').value = '其他书签'; document.getElementById('setInnerFolder').value = '书签栏'; document.getElementById('setSave').click()`);
   await sleep(700);
   const modalSaved = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), marker: window.__modalMarker, sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')), active: document.activeElement && document.activeElement.id, toast: [...document.querySelectorAll('#toastStack .toast-text')].map(n => n.textContent).join('|') })`));
-  check('设置弹窗保存：下拉选择的文件夹与搜索开关生效、页内不刷新、关闭弹窗并归还焦点到齿轮', modalSaved.hidden && modalSaved.marker === 'kept' && modalSaved.sets === 1 && modalSaved.raw.searchBookmarks === false && modalSaved.raw.faviconCdn === true && modalSaved.raw.workFolder === '资料夹' && modalSaved.raw.privateFolder === '其他书签' && modalSaved.raw.toolcFolder === '书签栏' && !('recentDays' in modalSaved.raw) && !('searchEngine' in modalSaved.raw) && modalSaved.active === 'workSettings', JSON.stringify(modalSaved));
+  check('设置弹窗保存：下拉选择的文件夹（表/里模式独立设置）与搜索开关生效、页内不刷新、关闭弹窗并归还焦点到齿轮', modalSaved.hidden && modalSaved.marker === 'kept' && modalSaved.sets === 1 && modalSaved.raw.searchBookmarks === false && modalSaved.raw.faviconCdn === true && modalSaved.raw.workFolder === '资料夹' && modalSaved.raw.surfaceFolder === '其他书签' && modalSaved.raw.innerFolder === '书签栏' && !('privateFolder' in modalSaved.raw) && !('toolcFolder' in modalSaved.raw) && !('recentDays' in modalSaved.raw) && !('searchEngine' in modalSaved.raw) && modalSaved.active === 'workSettings', JSON.stringify(modalSaved));
   check('设置保存后弹出 Toast 提示', modalSaved.toast.includes('设置已保存'), modalSaved.toast);
 
   // 再次打开回填已保存值；恢复默认仅回填表单，不立即写存储
@@ -487,7 +487,7 @@ try {
   await ev(`document.getElementById('setSave').click()`);
   await sleep(700);
   const modalDefaultsSaved = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')), active: document.activeElement && document.activeElement.id })`));
-  check('设置弹窗保存默认值：写回默认并关闭、恢复测试前置状态', modalDefaultsSaved.hidden && modalDefaultsSaved.sets === 2 && !('recentDays' in modalDefaultsSaved.raw) && !('searchEngine' in modalDefaultsSaved.raw) && modalDefaultsSaved.raw.searchBookmarks === true && modalDefaultsSaved.raw.faviconCdn === false && modalDefaultsSaved.raw.toolSource === 'auto' && modalDefaultsSaved.active === 'workSettings', JSON.stringify(modalDefaultsSaved));
+  check('设置弹窗保存默认值：写回默认并关闭、恢复测试前置状态（含表/里模式默认文件夹，无旧私人页字段）', modalDefaultsSaved.hidden && modalDefaultsSaved.sets === 2 && !('recentDays' in modalDefaultsSaved.raw) && !('searchEngine' in modalDefaultsSaved.raw) && !('privateFolder' in modalDefaultsSaved.raw) && !('toolcFolder' in modalDefaultsSaved.raw) && modalDefaultsSaved.raw.searchBookmarks === true && modalDefaultsSaved.raw.faviconCdn === false && modalDefaultsSaved.raw.toolSource === 'auto' && modalDefaultsSaved.raw.surfaceFolder === '工具B' && modalDefaultsSaved.raw.innerFolder === '工具C' && modalDefaultsSaved.active === 'workSettings', JSON.stringify(modalDefaultsSaved));
 
   // 取消不保存 / Esc 关闭 / 点遮罩关闭 / Tab 焦点陷阱
   await ev(`document.getElementById('workSettings').click()`);
@@ -1110,16 +1110,38 @@ try {
   await sleep(850);
   let after = JSON.parse(await ev(`JSON.stringify({ jumping: document.documentElement.classList.contains('js-jump'), type: getComputedStyle(document.documentElement).scrollSnapType, y: window.scrollY, target: document.getElementById('pagePrivate').offsetTop })`));
   check('动画结束恢复 snap 并准确落到私人页', !after.jumping && (after.type === 'y' || after.type === 'y proximity') && Math.abs(after.y - after.target) <= 2, JSON.stringify(after));
-  const privInfo = JSON.parse(await ev(`(() => { const p = document.getElementById('pagePrivate'); const b = document.getElementById('privateTools').closest('.side-block').getBoundingClientRect(); const c = document.getElementById('privateToolsC').closest('.side-block').getBoundingClientRect(); return JSON.stringify({ hasBookmarkList: !!p.querySelector('#bookmarkList'), tools: [...p.querySelectorAll('.tool-list')].map(e => e.id), bLeft: Math.round(b.left), cLeft: Math.round(c.left), bVisible: b.width > 0 && b.height > 0, cVisible: c.width > 0 && c.height > 0 }); })()`));
-  check('第四页私人页只保留工具B / 工具C 两栏，收藏夹已移到收藏页', privInfo.hasBookmarkList === false && privInfo.tools.join(',') === 'privateTools,privateToolsC' && privInfo.bVisible && privInfo.cVisible && privInfo.cLeft > privInfo.bLeft, JSON.stringify(privInfo));
+  const privInfo = JSON.parse(await ev(`(() => { const p = document.getElementById('pagePrivate'); const panel = p.querySelector('.private-block'); const sw = p.querySelector('.private-mode-switch'); const r = panel.getBoundingClientRect(); return JSON.stringify({ hasBookmarkList: !!p.querySelector('#bookmarkList'), hasSecondList: !!document.getElementById('privateToolsC'), tools: [...p.querySelectorAll('.tool-list')].map(e => e.id), title: document.getElementById('privateToolsTitle').textContent, mode: p.dataset.mode, surfPressed: document.getElementById('privateModeSurface').getAttribute('aria-pressed'), innerPressed: document.getElementById('privateModeInner').getAttribute('aria-pressed'), visible: r.width > 0 && r.height > 0, centered: Math.abs((r.left + r.right) / 2 - window.innerWidth / 2) <= 2, switchVisible: !!sw && sw.getBoundingClientRect().height > 0 }); })()`));
+  check('第四页私人页只保留表/里模式切换与单个文件夹面板，默认表模式（工具B）', privInfo.hasBookmarkList === false && privInfo.hasSecondList === false && privInfo.tools.join(',') === 'privateTools' && privInfo.title === '工具B' && privInfo.mode === 'surface' && privInfo.surfPressed === 'true' && privInfo.innerPressed === 'false' && privInfo.visible && privInfo.centered && privInfo.switchVisible, JSON.stringify(privInfo));
   {
-    const cr = JSON.parse(await ev(`(() => { const r = document.getElementById('privateToolsC').closest('.side-block').getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + Math.min(100, r.height / 2) }); })()`));
+    const cr = JSON.parse(await ev(`(() => { const r = document.querySelector('#pagePrivate .private-block').getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + Math.min(100, r.height / 2) }); })()`));
     const beforeColWheel = await ev(`window.scrollY`);
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cr.x, y: cr.y, deltaX: 0, deltaY: 300, modifiers: 0 });
     await sleep(700);
     const afterColWheel = JSON.parse(await ev(`JSON.stringify({ y: window.scrollY, activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0] })`));
-    check('私人页右栏（工具C）内滚轮不翻页', Math.abs(afterColWheel.y - beforeColWheel) <= 2 && afterColWheel.activeDot === '私人页', JSON.stringify({ beforeColWheel, after: afterColWheel }));
+    check('私人页文件夹面板内滚轮不翻页', Math.abs(afterColWheel.y - beforeColWheel) <= 2 && afterColWheel.activeDot === '私人页', JSON.stringify({ beforeColWheel, after: afterColWheel }));
   }
+  // 表/里模式：分别展示两个独立文件夹的内容；切换写 storage.local 并记住，重载后仍停在里模式
+  await ev(`window.__setSync({ surfaceFolder: '资料夹', innerFolder: '书签栏' })`);
+  await sleep(400);
+  const surfMode = JSON.parse(await ev(`JSON.stringify({ title: document.getElementById('privateToolsTitle').textContent, names: [...document.querySelectorAll('#privateTools .tool-item .tool-name')].map(e => e.textContent), mode: document.getElementById('pagePrivate').dataset.mode, pressed: document.getElementById('privateModeSurface').getAttribute('aria-pressed'), stored: JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_private_mode })`));
+  check('表模式展示表模式文件夹（资料夹）的书签', surfMode.title === '资料夹' && surfMode.names.includes('Inner') && !surfMode.names.includes('React 官方文档') && surfMode.mode === 'surface' && surfMode.pressed === 'true' && surfMode.stored === undefined, JSON.stringify(surfMode));
+  await ev(`document.getElementById('privateModeInner').click()`);
+  await sleep(350);
+  const innerMode = JSON.parse(await ev(`JSON.stringify({ title: document.getElementById('privateToolsTitle').textContent, names: [...document.querySelectorAll('#privateTools .tool-item .tool-name')].map(e => e.textContent), mode: document.getElementById('pagePrivate').dataset.mode, surfPressed: document.getElementById('privateModeSurface').getAttribute('aria-pressed'), innerPressed: document.getElementById('privateModeInner').getAttribute('aria-pressed'), innerClass: document.getElementById('privateModeInner').classList.contains('is-active'), stored: JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_private_mode })`));
+  check('点「里模式」后只显示里模式文件夹（书签栏）的书签，并写入 chrome.storage.local 记住选择', innerMode.title === '书签栏' && innerMode.names.some(n => n.startsWith('React')) && innerMode.names.includes('Third') && !innerMode.names.includes('Inner') && innerMode.mode === 'inner' && innerMode.surfPressed === 'false' && innerMode.innerPressed === 'true' && innerMode.innerClass && innerMode.stored === 'inner', JSON.stringify(innerMode));
+  await send('Page.reload', { ignoreCache: true });
+  await sleep(900);
+  await waitFor(`!!document.getElementById('search')`, 5000);
+  await ev(`document.querySelector('#pageNav button[data-target="pagePrivate"]').click()`);
+  await sleep(900);
+  const reloadedMode = JSON.parse(await ev(`JSON.stringify({ mode: document.getElementById('pagePrivate').dataset.mode, title: document.getElementById('privateToolsTitle').textContent, names: [...document.querySelectorAll('#privateTools .tool-item .tool-name')].map(e => e.textContent), innerPressed: document.getElementById('privateModeInner').getAttribute('aria-pressed') })`));
+  check('重新打开新标签页后私人页仍停在最近选择的里模式', reloadedMode.mode === 'inner' && reloadedMode.title === '书签栏' && reloadedMode.names.includes('React 官方文档') && !reloadedMode.names.includes('Inner') && reloadedMode.innerPressed === 'true', JSON.stringify(reloadedMode));
+  await ev(`window.__setLocal('omo_private_mode', 'surface')`);
+  await sleep(350);
+  const crossTabMode = JSON.parse(await ev(`JSON.stringify({ mode: document.getElementById('pagePrivate').dataset.mode, title: document.getElementById('privateToolsTitle').textContent, names: [...document.querySelectorAll('#privateTools .tool-item .tool-name')].map(e => e.textContent), surfPressed: document.getElementById('privateModeSurface').getAttribute('aria-pressed'), stored: JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_private_mode })`));
+  check('另一个标签页切换回表模式时当前页跟随更新（storage.onChanged）', crossTabMode.mode === 'surface' && crossTabMode.title === '资料夹' && crossTabMode.names.includes('Inner') && crossTabMode.surfPressed === 'true' && crossTabMode.stored === 'surface', JSON.stringify(crossTabMode));
+  await ev(`window.__setSync({ surfaceFolder: '工具B', innerFolder: '工具C' })`);
+  await sleep(350);
   const gearOnPrivate = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const cs = getComputedStyle(b); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return JSON.stringify({ visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0, position: cs.position, top: Math.round(r.top), rightGap: Math.round(window.innerWidth - r.right), onTop: hit === b || b.contains(hit) }); })()`));
   check('私人页上设置齿轮仍固定右上角且可点击', gearOnPrivate.visible && gearOnPrivate.position === 'fixed' && gearOnPrivate.top <= 40 && gearOnPrivate.rightGap >= 0 && gearOnPrivate.rightGap <= 40 && gearOnPrivate.onTop, JSON.stringify(gearOnPrivate));
   await ev(`document.getElementById('workSettings').focus(); document.getElementById('workSettings').click()`);
@@ -1149,7 +1171,7 @@ try {
   await ev(`Promise.all([document.fonts.load('400 14px "Sarasa UI SC"'), document.fonts.load('600 14px "Sarasa UI SC"')]).then(() => document.fonts.ready).then(() => true)`);
   const optFonts = JSON.parse(await ev(`JSON.stringify({ body: getComputedStyle(document.body).fontFamily, h1: getComputedStyle(document.querySelector('.head h1')).fontFamily, source: getComputedStyle(document.getElementById('toolSource')).fontFamily, folder: getComputedStyle(document.getElementById('workFolder')).fontFamily, loaded: document.fonts.check('400 14px "Sarasa UI SC"') && document.fonts.check('600 14px "Sarasa UI SC"') })`));
   check('选项页：固定 UI 用 Sarasa UI SC，工具文件夹下拉用系统字体', /Sarasa UI SC/.test(optFonts.body) && /Sarasa UI SC/.test(optFonts.h1) && /Sarasa UI SC/.test(optFonts.source) && !/Sarasa UI SC/.test(optFonts.folder) && optFonts.loaded, JSON.stringify(optFonts));
-  const optFolders = JSON.parse(await ev(`JSON.stringify(['workFolder', 'privateFolder', 'toolcFolder'].map(id => { const s = document.getElementById(id); return { id, tag: s.tagName, value: s.value, options: [...s.options].map(o => ({ v: o.value, t: o.textContent })) }; }))`));
+  const optFolders = JSON.parse(await ev(`JSON.stringify(['workFolder', 'surfaceFolder', 'innerFolder'].map(id => { const s = document.getElementById(id); return { id, tag: s.tagName, value: s.value, options: [...s.options].map(o => ({ v: o.value, t: o.textContent })) }; }))`));
   check('选项页工具文件夹也是下拉选择：列出书签文件夹并保留当前默认值',
     optFolders.every(s => s.tag === 'SELECT' && s.value)
     && optFolders[0].options.some(o => o.v === '资料夹' && o.t === '书签栏 / 资料夹')
@@ -1164,11 +1186,11 @@ try {
   await ev(`(() => { document.getElementById('searchBookmarks').checked = false; document.getElementById('faviconCdn').checked = true; document.getElementById('workFolder').value = '资料夹'; document.getElementById('saveBtn').click(); })()`);
   await sleep(500);
   const saved = JSON.parse(await ev(`JSON.stringify({ status: document.getElementById('status').textContent, sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
-  check('保存合法设置写入 storage.sync（含搜索开关与下拉选择的文件夹、不再写 searchEngine / recentDays）', saved.sets === 1 && !('recentDays' in saved.raw) && !('searchEngine' in saved.raw) && saved.raw.searchBookmarks === false && saved.raw.faviconCdn === true && saved.raw.workFolder === '资料夹', JSON.stringify(saved));
+  check('保存合法设置写入 storage.sync（含搜索开关与下拉选择的文件夹、不再写 searchEngine / recentDays / 旧私人页字段）', saved.sets === 1 && !('recentDays' in saved.raw) && !('searchEngine' in saved.raw) && !('privateFolder' in saved.raw) && !('toolcFolder' in saved.raw) && saved.raw.searchBookmarks === false && saved.raw.faviconCdn === true && saved.raw.workFolder === '资料夹' && saved.raw.surfaceFolder === '工具B' && saved.raw.innerFolder === '工具C', JSON.stringify(saved));
   await ev(`document.getElementById('resetBtn').click()`);
   await sleep(500);
   const reset = JSON.parse(await ev(`JSON.stringify({ searchBookmarks: document.getElementById('searchBookmarks').checked, cdn: document.getElementById('faviconCdn').checked, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
-  check('恢复默认并写回默认值', reset.searchBookmarks === true && reset.cdn === false && !('recentDays' in reset.raw) && !('searchEngine' in reset.raw) && reset.raw.searchBookmarks === true && reset.raw.faviconCdn === false && reset.raw.workFolder === '工具A', JSON.stringify(reset));
+  check('恢复默认并写回默认值（含表/里模式默认文件夹）', reset.searchBookmarks === true && reset.cdn === false && !('recentDays' in reset.raw) && !('searchEngine' in reset.raw) && !('privateFolder' in reset.raw) && !('toolcFolder' in reset.raw) && reset.raw.searchBookmarks === true && reset.raw.faviconCdn === false && reset.raw.workFolder === '工具A' && reset.raw.surfaceFolder === '工具B' && reset.raw.innerFolder === '工具C', JSON.stringify(reset));
 
   const closeBtn = JSON.parse(await ev(`JSON.stringify((() => { const b = document.getElementById('closeBtn'); return { text: b.textContent.trim(), title: b.title, type: b.type, visible: b.offsetParent !== null }; })())`));
   check('选项页有「退出」按钮（普通按钮，不触发保存）', closeBtn.text === '退出' && closeBtn.type === 'button' && closeBtn.visible && /回到新标签页/.test(closeBtn.title), JSON.stringify(closeBtn));

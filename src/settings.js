@@ -5,8 +5,8 @@
  *   faviconCdn: boolean,
  *   searchBookmarks: boolean,
  *   workFolder: string,
- *   privateFolder: string,
- *   toolcFolder: string,
+ *   surfaceFolder: string,
+ *   innerFolder: string,
  *   toolSource: string
  * }} Settings
  */
@@ -17,8 +17,8 @@
  * searchBookmarks 搜索时显示收藏内容：输入关键词时是否显示本地书签/工具候选；默认 true
  * workFolder     工作页自动同步的收藏夹名称（在浏览器收藏夹里建同名文件夹放常用工具；
  *                找不到时回退到上面的 WORK_TOOLS 固定列表）
- * privateFolder  私人页左侧栏第一块同步的收藏夹名称（找不到时显示提示）
- * toolcFolder    私人页右侧栏（工具C）同步的收藏夹名称
+ * surfaceFolder  私人页「表模式」显示的收藏夹名称（找不到时显示提示）
+ * innerFolder    私人页「里模式」显示的收藏夹名称（找不到时显示提示）
  * toolSource     工具来源策略：
  *                'auto'     —— 先按名字找，找不到再取书签栏里第 1/2/3 个「有书签」的文件夹
  *                'name'     —— 只按名字找（找不到就回退：工作页用内置列表，私人页显示提示）
@@ -29,8 +29,8 @@ export const SETTINGS_DEFAULTS = {
   faviconCdn: false,
   searchBookmarks: true,
   workFolder: '工具A',
-  privateFolder: '工具B',
-  toolcFolder: '工具C',
+  surfaceFolder: '工具B',
+  innerFolder: '工具C',
   toolSource: 'auto'
 };
 /** @type {Settings} */
@@ -48,8 +48,8 @@ export function normalizeSettings(raw) {
   out.faviconCdn = s.faviconCdn === true;   // 只认显式 true；缺省/非法一律关闭（隐私优先）
   out.searchBookmarks = s.searchBookmarks !== false;   // 默认开启；只认显式 false 关闭
   out.workFolder = String(s.workFolder || '').trim() || SETTINGS_DEFAULTS.workFolder;
-  out.privateFolder = String(s.privateFolder || '').trim() || SETTINGS_DEFAULTS.privateFolder;
-  out.toolcFolder = String(s.toolcFolder || '').trim() || SETTINGS_DEFAULTS.toolcFolder;
+  out.surfaceFolder = String(s.surfaceFolder || '').trim() || SETTINGS_DEFAULTS.surfaceFolder;
+  out.innerFolder = String(s.innerFolder || '').trim() || SETTINGS_DEFAULTS.innerFolder;
   out.toolSource = ['auto', 'name', 'position'].indexOf(s.toolSource) >= 0 ? s.toolSource : SETTINGS_DEFAULTS.toolSource;
   return /** @type {Settings} */ (out);
 }

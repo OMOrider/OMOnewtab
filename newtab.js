@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261231-12';
+const BUILD = '20261231-13';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINE_NAME, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -69,8 +69,8 @@ function toolPagesForSearch() {
     }
   };
   add(settings.workFolder, 0, WORK_TOOLS);
-  add(settings.privateFolder, 1, null);
-  add(settings.toolcFolder, 2, null);
+  add(settings.surfaceFolder, 1, null);
+  add(settings.innerFolder, 2, null);
   return out;
 }
 
@@ -955,8 +955,8 @@ function fillSettingsForm(s) {
   el('setSearchBookmarks').checked = s.searchBookmarks !== false;
   el('setToolSource').value = s.toolSource;
   fillFolderSelect('setWorkFolder', s.workFolder);
-  fillFolderSelect('setPrivateFolder', s.privateFolder);
-  fillFolderSelect('setToolcFolder', s.toolcFolder);
+  fillFolderSelect('setSurfaceFolder', s.surfaceFolder);
+  fillFolderSelect('setInnerFolder', s.innerFolder);
 }
 
 /* 工具文件夹下拉：列出书签里的全部文件夹（含路径）；当前值不在书签里时也保留为选项 */
@@ -979,8 +979,8 @@ function fillFolderSelect(id, value) {
 /* 书签树可能刚更新：刷新下拉选项但保留表单里当前选中的值 */
 function refreshFolderSelects() {
   fillFolderSelect('setWorkFolder', el('setWorkFolder').value || settings.workFolder);
-  fillFolderSelect('setPrivateFolder', el('setPrivateFolder').value || settings.privateFolder);
-  fillFolderSelect('setToolcFolder', el('setToolcFolder').value || settings.toolcFolder);
+  fillFolderSelect('setSurfaceFolder', el('setSurfaceFolder').value || settings.surfaceFolder);
+  fillFolderSelect('setInnerFolder', el('setInnerFolder').value || settings.innerFolder);
 }
 
 function setSettingsError(text) {
@@ -1017,18 +1017,17 @@ function applySettings(next) {
   searchIndexCache = null;
   renderWorkFolder();
   renderPrivateFolder();
-  renderPrivateFolderC();
   renderTree();
   if (searchState.open) renderSearchPanel();
 }
 
 async function saveSettings() {
   const workFolder = el('setWorkFolder').value.trim();
-  const privateFolder = el('setPrivateFolder').value.trim();
-  const toolcFolder = el('setToolcFolder').value.trim();
-  if (!workFolder || !privateFolder || !toolcFolder) {
+  const surfaceFolder = el('setSurfaceFolder').value.trim();
+  const innerFolder = el('setInnerFolder').value.trim();
+  if (!workFolder || !surfaceFolder || !innerFolder) {
     setSettingsError('工具文件夹名不能为空');
-    (!workFolder ? el('setWorkFolder') : !privateFolder ? el('setPrivateFolder') : el('setToolcFolder')).focus();
+    (!workFolder ? el('setWorkFolder') : !surfaceFolder ? el('setSurfaceFolder') : el('setInnerFolder')).focus();
     return false;
   }
   const next = normalizeSettings({
@@ -1036,8 +1035,8 @@ async function saveSettings() {
     searchBookmarks: el('setSearchBookmarks').checked === true,
     toolSource: el('setToolSource').value,
     workFolder: workFolder,
-    privateFolder: privateFolder,
-    toolcFolder: toolcFolder
+    surfaceFolder: surfaceFolder,
+    innerFolder: innerFolder
   });
   setSettingsError('');
   try {
@@ -1185,46 +1184,83 @@ function renderWorkFolder() {
   items.forEach(c => grid.appendChild(makeSyncCard(c)));
 }
 
-/* 私人页左侧栏：同步第一个工具文件夹，找不到时显示提示 */
+/* ---------- 私人页「表 / 里模式」：一次只显示一个文件夹，模式用 chrome.storage.local 记住 ---------- */
+const PRIVATE_MODE_KEY = 'omo_private_mode';
+const PRIVATE_MODE_DEFAULT = 'surface';
+let privateMode = PRIVATE_MODE_DEFAULT;
+
+function normalizePrivateMode(value) {
+  return value === 'inner' ? 'inner' : 'surface';
+}
+
+function privateFolderForMode(mode) {
+  return mode === 'inner' ? settings.innerFolder : settings.surfaceFolder;
+}
+
+function privateFolderSlot(mode) {
+  return mode === 'inner' ? 2 : 1;
+}
+
+function syncPrivateModeUi() {
+  const surfaceBtn = el('privateModeSurface');
+  const innerBtn = el('privateModeInner');
+  if (!surfaceBtn || !innerBtn) return;
+  const onSurface = privateMode === 'surface';
+  surfaceBtn.classList.toggle('is-active', onSurface);
+  surfaceBtn.setAttribute('aria-pressed', onSurface ? 'true' : 'false');
+  innerBtn.classList.toggle('is-active', !onSurface);
+  innerBtn.setAttribute('aria-pressed', onSurface ? 'false' : 'true');
+  const page = el('pagePrivate');
+  if (page) page.dataset.mode = privateMode;
+}
+
+/* 私人页：按当前表/里模式同步对应收藏夹；找不到时显示提示 */
 function renderPrivateFolder() {
   const box = el('privateTools');
+  if (!box) return;
   if (!bookmarksTree) {
     loadTree().then(renderPrivateFolder);
     return;
   }
-  const folder = resolveToolFolder(settings.privateFolder, 1);
+  const mode = privateMode;
+  const modeName = privateFolderForMode(mode);
+  const slot = privateFolderSlot(mode);
+  const folder = resolveToolFolder(modeName, slot);
   const items = folder && folder.children ? folder.children.filter(c => c.url) : [];
-  el('privateToolsTitle').textContent = folder ? (folder.title || settings.privateFolder) : settings.privateFolder;
+  syncPrivateModeUi();
+  el('privateToolsTitle').textContent = folder ? (folder.title || modeName) : modeName;
   box.innerHTML = '';
   if (!items.length) {
     const hint = document.createElement('div');
     hint.className = 'empty-hint side';
-    hint.textContent = toolFolderHint(settings.privateFolder, 1, folder);
+    hint.textContent = toolFolderHint(modeName, slot, folder);
     box.appendChild(hint);
     return;
   }
   items.forEach(c => box.appendChild(makeSyncCard(c)));
 }
 
-/* 私人页右侧栏：同步第二个工具文件夹（工具C） */
-function renderPrivateFolderC() {
-  const box = el('privateToolsC');
-  if (!bookmarksTree) {
-    loadTree().then(renderPrivateFolderC);
-    return;
-  }
-  const folder = resolveToolFolder(settings.toolcFolder, 2);
-  const items = folder && folder.children ? folder.children.filter(c => c.url) : [];
-  el('privateToolsCTitle').textContent = folder ? (folder.title || settings.toolcFolder) : settings.toolcFolder;
-  box.innerHTML = '';
-  if (!items.length) {
-    const hint = document.createElement('div');
-    hint.className = 'empty-hint side';
-    hint.textContent = toolFolderHint(settings.toolcFolder, 2, folder);
-    box.appendChild(hint);
-    return;
-  }
-  items.forEach(c => box.appendChild(makeSyncCard(c)));
+async function loadPrivateMode() {
+  try {
+    if (chrome.storage && chrome.storage.local) {
+      const got = await chrome.storage.local.get(PRIVATE_MODE_KEY);
+      privateMode = normalizePrivateMode(got && got[PRIVATE_MODE_KEY]);
+    }
+  } catch (e) { /* 读取失败：保持当前/默认表模式 */ }
+  syncPrivateModeUi();
+  return privateMode;
+}
+
+async function setPrivateMode(mode) {
+  const next = normalizePrivateMode(mode);
+  const changed = next !== privateMode;
+  privateMode = next;
+  syncPrivateModeUi();
+  if (changed) renderPrivateFolder();
+  try {
+    if (chrome.storage && chrome.storage.local) await chrome.storage.local.set({ [PRIVATE_MODE_KEY]: next });
+  } catch (e) { /* 存储失败：本次页面内切换仍然生效 */ }
+  return next;
 }
 
 /* ---------- 四页结构：首页 / 工作页 / 收藏页 / 私人页 ---------- */
@@ -1303,7 +1339,7 @@ function setupPageNav() {
   // （关键：不 preventDefault 时浏览器会把滚动「链式传导」到页面，绕过所有 JS 逻辑）
   window.addEventListener('wheel', e => {
     if (isNarrowMode()) return;   // 窄屏：不拦截，交给浏览器原生滚动
-    const side = /** @type {Element} */ (e.target).closest('.page-private .col-left .side-block, .page-private .col-right .side-block, .page-favs .bm-list, .page-private .col-right');
+    const side = /** @type {Element} */ (e.target).closest('.page-private .private-block, .page-favs .bm-list');
     if (!side) return;
     e.stopImmediatePropagation();
     if (lock) { e.preventDefault(); return; }   // 翻页动画中：内部容器也不滚（否则落地时列表已被误滚）
@@ -1315,7 +1351,7 @@ function setupPageNav() {
   // 侧边栏水平带 rect：缓存一份，与调试可视化共用（避免视觉与逻辑不一致），resize 时刷新
   let sideRect = null;
   const refreshSideRect = () => {
-    const c = pagePrivate.querySelector('.col-left');
+    const c = pagePrivate.querySelector('.private-shell');
     sideRect = c ? c.getBoundingClientRect() : null;
   };
   refreshSideRect();
@@ -1388,20 +1424,19 @@ function setupPageNav() {
       const canDown = scrollable.scrollTop < scrollable.scrollHeight - scrollable.clientHeight - 1 && e.deltaY > 0;
       if (canUp || canDown) { return; }
       // 滚到头就停住：列表内部的滚动不该顺带把整页翻走（工作页工具列表同理）
-      if (scrollable.closest('.page-private .col-left') ||
+      if (scrollable.closest('.page-private .private-block') ||
           scrollable.closest('.page-favs .bm-list') ||
-          scrollable.closest('.page-private .col-right') ||
           scrollable.closest('#workTools') ||
           scrollable.closest('.work-note-body')) {
         e.preventDefault();   // 禁止滚动链
         return;
       }
       // 其他容器滚到头 → 继续走翻页
-    } else if (/** @type {Element} */ (e.target).closest('.page-private .col-left') ||
+    } else if (/** @type {Element} */ (e.target).closest('.page-private .private-shell') ||
                (onPriv && sideRect &&
                 e.clientX >= sideRect.left - 8 && e.clientX <= sideRect.right + 8)) {
       e.preventDefault();   // 禁止滚动链：空白区域也不能带动页面
-      return;                                  // 左侧栏水平带（含空白）不翻页
+      return;                                  // 私人页面板水平带（含空白）不翻页
     }
 
     // 当前所在页 → 决定翻页方向（先锁定页面：任何方向都不允许原生滚动）
@@ -1513,6 +1548,9 @@ function bindEvents() {
 
   // 全局右上角设置入口：固定可见，任意一页点击都打开页内设置弹窗（不跳转、不关闭标签页）
   el('workSettings').addEventListener('click', openSettings);
+  // 私人页表/里模式切换（记忆通过 storage.local 持久化）
+  el('privateModeSurface').addEventListener('click', () => setPrivateMode('surface'));
+  el('privateModeInner').addEventListener('click', () => setPrivateMode('inner'));
 
   el('btnNew').addEventListener('click', () => openNew(null));   // 新建文件夹
   el('btnView').addEventListener('click', toggleViewMode);       // 分组/平铺切换
@@ -1631,7 +1669,6 @@ function bindEvents() {
         renderTree(false);
         renderWorkFolder();
         renderPrivateFolder();
-        renderPrivateFolderC();
       });
     }, 250);
   };
@@ -1792,16 +1829,24 @@ el('search').focus();          // 首页（第一页）默认聚焦搜索框，�
 updateViewBtn();              // 启动时按记忆的模式更新切换按钮文字
 setupPageNav();
 workBoard.init();             // 工作页便签洞洞板：异步读取 chrome.storage.local，不阻塞首页
-// 先读取设置（chrome.storage.sync），再按设置渲染各面板，避免先按默认值闪一下
-loadSettings().then(() => {
+// 先读取设置（chrome.storage.sync）与私人页表/里模式（chrome.storage.local），再按设置渲染各面板，避免先按默认值闪一下
+Promise.all([loadSettings(), loadPrivateMode()]).then(() => {
   renderWorkFolder();
   renderPrivateFolder();
-  renderPrivateFolderC();       // 右侧栏：工具C
   renderTree();
 });
 // 选项页改了设置：已打开的新标签页即时应用
 if (chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes && changes[PRIVATE_MODE_KEY]) {
+      // 另一个新标签页切换了表/里模式：当前页同步跟随（本页自己的写入因值相同不会重绘）
+      const next = normalizePrivateMode(changes[PRIVATE_MODE_KEY].newValue);
+      if (next === privateMode) return;
+      privateMode = next;
+      syncPrivateModeUi();
+      renderPrivateFolder();
+      return;
+    }
     if (area !== 'sync') return;
     const before = JSON.stringify(settings);
     loadSettings().then(() => {
@@ -1810,7 +1855,6 @@ if (chrome.storage && chrome.storage.onChanged) {
       searchIndexCache = null;
       renderWorkFolder();
       renderPrivateFolder();
-      renderPrivateFolderC();
       renderTree();   // 图标策略（faviconCdn）变化时让书签列表重新取图标
       if (searchState.open) renderSearchPanel();
     });
@@ -1826,4 +1870,4 @@ console.log('[OMOnewtab] build', BUILD);
 
 
 /* 仅测试使用：tools/smoke.mjs 通过动态 import 读取这些内部引用 */
-export const __test = { BUILD, PAGES, currentPage, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings, workBoard };
+export const __test = { BUILD, PAGES, currentPage, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings, PRIVATE_MODE_KEY, PRIVATE_MODE_DEFAULT, normalizePrivateMode, loadPrivateMode, setPrivateMode, getPrivateMode: () => privateMode, renderPrivateFolder, workBoard };
