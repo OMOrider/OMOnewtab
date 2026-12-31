@@ -746,9 +746,12 @@ check('设置默认值：在线图标关闭 / 搜索显示收藏开启 / auto，
   const priStart = html.indexOf('id="pagePrivate"');
   const pri = html.slice(priStart, html.indexOf('</section>', priStart));
   check('收藏页（第三页）承载收藏夹管理栏',
-    /class="col col-main"[\s\S]*?id="bookmarkList"[\s\S]*?id="emptyHint"/.test(fav)
+    /class="col col-main favs-main"[\s\S]*?id="bookmarkList"[\s\S]*?id="emptyHint"/.test(fav)
     && ['btnNew', 'btnView', 'multiBar', 'sortSel'].every(id => fav.includes('id="' + id + '"'))
     && !/id="privateTools"/.test(fav));
+  check('收藏页仿 Edge：左侧文件夹总览 + 右侧当前文件夹内容',
+    /class="favs-layout"[\s\S]*?class="favs-sidebar"[\s\S]*?id="folderTree"[\s\S]*?class="col col-main favs-main"/.test(fav)
+    && /id="favsTitle"/.test(fav));
   check('私人页（第四页）改为表/里模式切换单个文件夹，收藏夹与最近添加栏已不在私人页',
     /id="privateModeToggle"/.test(pri) && !/privateModeSurface|privateModeInner/.test(pri)
     && /id="privateToolsTitle"/.test(pri) && /id="privateTools"[^>]*class="tool-list"/.test(pri)
@@ -770,17 +773,20 @@ check('设置默认值：在线图标关闭 / 搜索显示收藏开启 / auto，
     && /function makePrivateCard/.test(code));
   check('私人页当前文件夹面板独立滚动，并纳入滚轮捕获与链式滚动拦截',
     /\.private-block\s*\{[^}]*overflow-y:\s*auto/.test(css)
-    && /\.page-private \.private-block, \.page-favs \.bm-list'/.test(code)
+    && /\.page-private \.private-block, \.page-favs \.bm-list, \.page-favs #folderTree'/.test(code)
     && /scrollable\.closest\('\.page-private \.private-block'\)/.test(code));
-  check('收藏页单栏居中 + 收藏列表独立滚动',
-    /\.page-favs \.cols\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*760px\)/.test(css)
-    && /\.page-favs \.bm-list\s*\{[^}]*max-height:\s*calc\(100vh/.test(css));
+  check('收藏页两栏布局：232px 文件夹栏 + 自适应内容区，两侧各自独立滚动',
+    /\.favs-layout\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*232px minmax\(0,\s*1fr\)/.test(css)
+    && /\.favs-sidebar\s*\{[^}]*overflow:\s*hidden/.test(css)
+    && /#folderTree\s*\{[^}]*overflow-y:\s*auto/.test(css)
+    && /\.page-favs \.bm-list\s*\{[^}]*flex:\s*1 1 auto[^}]*overflow-y:\s*auto/.test(css));
 }
 
 // —— 窄屏（≤880px）走原生滚动：不拦滚轮、不吸附页顶、圆点只做锚点滚动 ——
 check('窄屏断点与 CSS 一致', /matchMedia\('\(max-width: 880px\)'\)/.test(code));
 check('窄屏断点里收藏列表改原生滚动',
-  /@media \(max-width: 880px\)[\s\S]*?\.page-favs \.bm-list\s*\{[^}]*overflow-y:\s*visible/.test(css));
+  /@media \(max-width: 880px\)[\s\S]*?\.page-favs \.bm-list\s*\{[^}]*overflow-y:\s*visible/.test(css)
+  && /@media \(max-width: 880px\)[\s\S]*?\.favs-layout\s*\{[^}]*grid-template-columns:\s*1fr/.test(css));
 check('窄屏断点里恢复滚动条',
   /@media \(max-width: 880px\)[\s\S]*?html::-webkit-scrollbar\s*\{[^}]*display:\s*block/.test(css));
 const wheelListeners = windowListeners.wheel || [];

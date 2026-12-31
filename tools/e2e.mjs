@@ -947,8 +947,8 @@ try {
   /* ---- 第三页「收藏页」：收藏夹管理栏搬到这里，只显示收藏夹（无工具侧栏） ---- */
   await ev(`document.querySelector('#pageNav button[data-target="pageFavs"]').click()`);
   await sleep(900);
-  const onFavs = JSON.parse(await ev(`(() => { const p = document.getElementById('pageFavs'); const list = document.getElementById('bookmarkList'); const pr = p.getBoundingClientRect(); const lr = list.getBoundingClientRect(); const main = p.querySelector('.col-main'); const mr = main.getBoundingClientRect(); return JSON.stringify({ y: window.scrollY, favsTop: p.offsetTop, activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0], hasList: p.contains(list), title: p.querySelector('.list-title').textContent, tools: p.querySelectorAll('.tool-list').length, listVisible: lr.height > 0, mainInView: mr.left >= 0 && mr.right <= window.innerWidth, mainWidth: Math.round(mr.width) }); })()`));
-  check('第三页收藏页承载收藏夹管理栏，居中单栏、无工具侧栏', Math.abs(onFavs.y - onFavs.favsTop) <= 2 && onFavs.activeDot === '收藏页' && onFavs.hasList && onFavs.title === '收藏夹' && onFavs.tools === 0 && onFavs.listVisible && onFavs.mainInView && onFavs.mainWidth <= 760, JSON.stringify(onFavs));
+  const onFavs = JSON.parse(await ev(`(() => { const p = document.getElementById('pageFavs'); const list = document.getElementById('bookmarkList'); const pr = p.getBoundingClientRect(); const lr = list.getBoundingClientRect(); const main = p.querySelector('.favs-main'); const mr = main.getBoundingClientRect(); const side = p.querySelector('.favs-sidebar'); const sr = side.getBoundingClientRect(); return JSON.stringify({ y: window.scrollY, favsTop: p.offsetTop, activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0], hasList: p.contains(list), title: document.getElementById('favsTitle').textContent, tools: p.querySelectorAll('.tool-list').length, listVisible: lr.height > 0, mainInView: mr.left >= 0 && mr.right <= window.innerWidth, mainWidth: Math.round(mr.width), hasSidebar: !!side, hasTree: !!document.getElementById('folderTree'), sideW: Math.round(sr.width), sideRight: Math.round(sr.right), mainLeft: Math.round(mr.left), treeRows: document.querySelectorAll('#folderTree .ft-row').length, activeTree: (document.querySelector('#folderTree .ft-row.is-active .ft-name') || {}).textContent || '' }); })()`));
+  check('第三页收藏页仿 Edge：左侧文件夹总览 + 右侧收藏夹内容两栏并排、无工具侧栏', Math.abs(onFavs.y - onFavs.favsTop) <= 2 && onFavs.activeDot === '收藏页' && onFavs.hasList && onFavs.title === '全部收藏' && onFavs.tools === 0 && onFavs.listVisible && onFavs.mainInView && onFavs.mainWidth > 600 && onFavs.hasSidebar && onFavs.hasTree && onFavs.sideW === 232 && onFavs.sideRight <= onFavs.mainLeft && onFavs.treeRows >= 4 && onFavs.activeTree === '全部收藏', JSON.stringify(onFavs));
   const gearOnFavs = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const cs = getComputedStyle(b); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return JSON.stringify({ visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0, position: cs.position, top: Math.round(r.top), rightGap: Math.round(window.innerWidth - r.right), onTop: hit === b || b.contains(hit) }); })()`));
   check('收藏页上设置齿轮仍固定右上角且可点击', gearOnFavs.visible && gearOnFavs.position === 'fixed' && gearOnFavs.top <= 40 && gearOnFavs.rightGap >= 0 && gearOnFavs.rightGap <= 40 && gearOnFavs.onTop, JSON.stringify(gearOnFavs));
   await ev(`document.getElementById('workSettings').focus(); document.getElementById('workSettings').click()`);
@@ -1113,6 +1113,42 @@ try {
   const afterOff = cdnReqs().length;
   await sleep(400);
   check('关闭后不再新增 CDN 请求并恢复本地占位', cdnReqs().length === afterOff && await ev(`document.querySelectorAll('#bookmarkList .bm-ico-fallback').length`) > 0, JSON.stringify({ before: afterOff, after: cdnReqs().length }));
+
+  /* ---- 收藏页左侧文件夹总览：选中文件夹只展示该文件夹内容、平铺限范围、新建默认落入当前文件夹 ---- */
+  {
+    await ev(`document.querySelector('#folderTree .ft-row[data-id="f1"] .ft-label').click()`);
+    await sleep(400);
+    const scoped = JSON.parse(await ev(`JSON.stringify({ title: document.getElementById('favsTitle').textContent, active: document.querySelector('#folderTree .ft-row.is-active .ft-name').textContent, sections: [...document.querySelectorAll('#bookmarkList .bm-section')].map(s => s.dataset.id), heads: [...document.querySelectorAll('#bookmarkList .bm-section-head .name')].map(n => n.textContent), rows: [...document.querySelectorAll('#bookmarkList .bm-row .bm-title')].map(n => n.textContent), visibleRows: [...document.querySelectorAll('#bookmarkList .bm-row')].filter(r => r.offsetParent !== null).map(r => r.dataset.id), expanded: document.querySelector('#bookmarkList .bm-section-head').getAttribute('aria-expanded') })`));
+    check('点左侧文件夹：右侧只显示该文件夹子树并强制展开，标题与高亮同步', scoped.title === '资料夹' && scoped.active === '资料夹' && scoped.sections.length === 1 && scoped.sections[0] === 'f1' && scoped.heads.join(',') === '资料夹' && scoped.rows.join(',') === 'Inner' && scoped.visibleRows.join(',') === 'b2' && scoped.expanded === 'true', JSON.stringify(scoped));
+    await ev(`document.querySelector('#folderTree .ft-row[data-id="1"] .ft-label').click()`);
+    await sleep(400);
+    const rootView = JSON.parse(await ev(`JSON.stringify({ title: document.getElementById('favsTitle').textContent, rows: [...document.querySelectorAll('#bookmarkList .bm-row')].filter(r => r.offsetParent !== null).map(r => r.dataset.id), folders: [...document.querySelectorAll('#bookmarkList .bm-folder-row')].filter(r => r.offsetParent !== null).map(r => r.dataset.id) })`));
+    check('点「书签栏」只显示其直接子项（书签 + 子文件夹）', rootView.title === '书签栏' && rootView.rows.join(',') === 'b1,b3' && rootView.folders.join(',') === 'f1', JSON.stringify(rootView));
+    await ev(`document.getElementById('btnView').click()`);
+    await sleep(400);
+    const flatScoped = JSON.parse(await ev(`JSON.stringify({ flat: document.getElementById('btnView').textContent, rows: [...document.querySelectorAll('#bookmarkList .bm-row')].map(r => r.dataset.id) })`));
+    check('平铺视图限定在当前文件夹范围（书签栏 → b1/b2/b3）', flatScoped.flat === '平铺' && flatScoped.rows.join(',') === 'b1,b2,b3', JSON.stringify(flatScoped));
+    await ev(`document.getElementById('btnView').click()`);
+    await sleep(400);
+    await ev(`document.getElementById('btnNew').click()`);
+    await sleep(250);
+    const newParent = JSON.parse(await ev(`JSON.stringify({ open: !document.getElementById('modalMask').classList.contains('hidden'), parent: document.getElementById('fldParent').value })`));
+    check('在选中文件夹里点「新建文件夹」默认位置就是该文件夹', newParent.open && newParent.parent === '1', JSON.stringify(newParent));
+    await ev(`document.getElementById('btnCancel').click()`);
+    await sleep(200);
+    await ev(`document.querySelector('#folderTree .ft-row[data-id="__all__"] .ft-label').click()`);
+    await sleep(400);
+    const allBack = JSON.parse(await ev(`JSON.stringify({ title: document.getElementById('favsTitle').textContent, sections: [...document.querySelectorAll('#bookmarkList .bm-section')].map(s => s.dataset.id), active: document.querySelector('#folderTree .ft-row.is-active .ft-name').textContent })`));
+    check('点「全部收藏」恢复跨分组完整视图', allBack.title === '全部收藏' && allBack.sections.join(',') === '1,2' && allBack.active === '全部收藏', JSON.stringify(allBack));
+    {
+      const tr = JSON.parse(await ev(`(() => { const r = document.getElementById('folderTree').getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + Math.min(60, r.height / 2) }); })()`));
+      const beforeTreeWheel = await ev(`window.scrollY`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: tr.x, y: tr.y, deltaX: 0, deltaY: 400, modifiers: 0 });
+      await sleep(700);
+      const afterTreeWheel = JSON.parse(await ev(`JSON.stringify({ y: window.scrollY, activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0] })`));
+      check('左侧文件夹栏内滚轮不翻页', Math.abs(afterTreeWheel.y - beforeTreeWheel) <= 2 && afterTreeWheel.activeDot === '收藏页', JSON.stringify({ beforeTreeWheel, after: afterTreeWheel }));
+    }
+  }
 
   /* ---- scroll-snap：宽屏启用、动画期间关闭、窄屏不启用 ---- */
   await ev(`window.scrollTo(0, 0)`);

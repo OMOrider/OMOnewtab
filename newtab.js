@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261231-17';
+const BUILD = '20261231-18';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINE_NAME, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -602,7 +602,7 @@ function renderChildren(children, depth) {
   return frag;
 }
 
-function renderSection(rootChild) {
+function renderSection(rootChild, forceOpen) {
   const section = document.createElement('div');
   section.className = 'bm-section';
   section.dataset.id = rootChild.id;
@@ -652,13 +652,135 @@ function renderSection(rootChild) {
   });
 
   // 按记忆的展开状态渲染
-  const defaultOpen = expanded.has(rootChild.id);
+  const defaultOpen = forceOpen === true ? true : expanded.has(rootChild.id);
   body.hidden = !defaultOpen;
   head.classList.toggle('arrow-down', defaultOpen);   // 展开 → 箭头向下；收起 → 横向
   head.setAttribute('aria-expanded', String(defaultOpen));
 
   section.append(head, body);
   return section;
+}
+
+/* ---------- 收藏页：左侧文件夹总览（仿 Edge 收藏夹管理页） ---------- */
+const ALL_FOLDERS = '__all__';
+let favSelectedFolderId = ALL_FOLDERS;
+
+/* 某个文件夹下的全部书签（递归） */
+function bookmarksUnder(node) {
+  const out = [];
+  const walk = n => {
+    for (const c of (n.children || [])) {
+      if (c.url) out.push(c); else walk(c);
+    }
+  };
+  if (node) walk(node);
+  return out;
+}
+
+function selectFolderView(id) {
+  const next = id || ALL_FOLDERS;
+  if (next === favSelectedFolderId) return;
+  if (multiMode) exitMultiMode();
+  favSelectedFolderId = next;
+  roving.id = null;
+  const list = el('bookmarkList');
+  if (list) list.scrollTop = 0;
+  renderTree(false);
+}
+
+function selectedFavParentId() {
+  return favSelectedFolderId !== ALL_FOLDERS ? favSelectedFolderId : '2';
+}
+
+function appendFolderTreeRows(container, nodes, depth) {
+  for (const child of (nodes || [])) {
+    if (child.url) continue;
+    const kids = (child.children || []).filter(c => !c.url);
+    const row = document.createElement('div');
+    row.className = 'ft-row' + (favSelectedFolderId === child.id ? ' is-active' : '');
+    row.dataset.id = child.id;
+    row.setAttribute('role', 'treeitem');
+    row.setAttribute('aria-selected', favSelectedFolderId === child.id ? 'true' : 'false');
+    if (kids.length) row.setAttribute('aria-expanded', expanded.has(child.id) ? 'true' : 'false');
+    row.style.paddingLeft = (depth * 4) + 'px';
+    let toggle;
+    if (kids.length) {
+      toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'ft-toggle';
+      toggle.setAttribute('aria-label', (expanded.has(child.id) ? '收起 ' : '展开 ') + (child.title || '未命名文件夹'));
+      toggle.setAttribute('aria-expanded', expanded.has(child.id) ? 'true' : 'false');
+      toggle.innerHTML = SVG.chevron;
+      toggle.addEventListener('click', e => {
+        e.stopPropagation();
+        if (expanded.has(child.id)) expanded.delete(child.id); else expanded.add(child.id);
+        saveExpanded();
+        renderTree(false);
+      });
+    } else {
+      toggle = document.createElement('span');
+      toggle.className = 'ft-spacer';
+    }
+    const label = document.createElement('button');
+    label.type = 'button';
+    label.className = 'ft-label';
+    label.title = child.title || '未命名文件夹';
+    const ico = document.createElement('span');
+    ico.className = 'ft-ico';
+    ico.innerHTML = SVG.folder;
+    const name = document.createElement('span');
+    name.className = 'ft-name';
+    name.textContent = child.title || '未命名文件夹';
+    const count = document.createElement('span');
+    count.className = 'ft-count';
+    count.textContent = String(countBookmarks(child));
+    label.append(ico, name, count);
+    label.addEventListener('click', () => selectFolderView(child.id));
+    row.append(toggle, label);
+    container.appendChild(row);
+    if (kids.length) {
+      const childrenBox = document.createElement('div');
+      childrenBox.className = 'ft-children';
+      childrenBox.setAttribute('role', 'group');
+      childrenBox.hidden = !expanded.has(child.id);
+      appendFolderTreeRows(childrenBox, child.children || [], depth + 1);
+      container.appendChild(childrenBox);
+    }
+  }
+}
+
+function renderFolderTree() {
+  const box = el('folderTree');
+  if (!box) return;
+  const selected = favSelectedFolderId === ALL_FOLDERS ? null : findNodeById(bookmarksTree, favSelectedFolderId);
+  if (el('favsTitle')) el('favsTitle').textContent = selected ? (selected.title || '未命名文件夹') : '全部收藏';
+  box.innerHTML = '';
+  if (!bookmarksTree) return;
+  const allRow = document.createElement('div');
+  allRow.className = 'ft-row ft-all' + (!selected ? ' is-active' : '');
+  allRow.dataset.id = ALL_FOLDERS;
+  allRow.setAttribute('role', 'treeitem');
+  allRow.setAttribute('aria-selected', !selected ? 'true' : 'false');
+  const spacer = document.createElement('span');
+  spacer.className = 'ft-spacer';
+  const label = document.createElement('button');
+  label.type = 'button';
+  label.className = 'ft-label';
+  label.title = '全部收藏';
+  const ico = document.createElement('span');
+  ico.className = 'ft-ico';
+  ico.innerHTML = SVG.folder;
+  const name = document.createElement('span');
+  name.className = 'ft-name';
+  name.textContent = '全部收藏';
+  const count = document.createElement('span');
+  count.className = 'ft-count';
+  count.textContent = String(allBookmarks().length);
+  label.append(ico, name, count);
+  label.addEventListener('click', () => selectFolderView(ALL_FOLDERS));
+  allRow.append(spacer, label);
+  box.appendChild(allRow);
+  appendFolderTreeRows(box, rootChildren(), 0);
 }
 
 /* 显示模式：group=分组（文件夹结构）/ flat=平铺（所有书签扁平列出） */
@@ -714,15 +836,26 @@ function renderTree(force) {
   // 首次加载复用共用请求；之后每次重绘都强制取最新数据（调用方已刷新过时可传 false）
   return loadTree(force === undefined ? !!bookmarksTree : force).then(() => {
     const list = el('bookmarkList');
+    if (!list) return;
+    let selected = null;
+    if (favSelectedFolderId !== ALL_FOLDERS) {
+      selected = findNodeById(bookmarksTree, favSelectedFolderId);
+      if (!selected || selected.url) { favSelectedFolderId = ALL_FOLDERS; selected = null; }
+    }
+    renderFolderTree();
     const keepScroll = list.scrollTop;   // 列表就是滚动容器，重建前先记住位置
     list.innerHTML = '';
     const frag = document.createDocumentFragment();
     let total = 0;
     if (viewMode === 'flat') {
-      // 平铺视图：所有书签扁平列出，无文件夹结构
-      const items = sortFlatItems(allBookmarks());
+      // 平铺视图：当前范围（全部或选中文件夹）的书签扁平列出，无文件夹结构
+      const items = sortFlatItems(selected ? bookmarksUnder(selected) : allBookmarks());
       total = items.length;
       for (const n of items) frag.appendChild(renderBookmarkRow(n, 0));
+    } else if (selected) {
+      // 左侧选中某个文件夹：右侧只展示该文件夹的子树（强制展开）
+      frag.appendChild(renderSection(selected, true));
+      total = countBookmarks(selected);
     } else {
       for (const child of rootChildren()) {
         if (child.children && child.children.length) {
@@ -1010,7 +1143,7 @@ function restoreModalFocus() {
 function openNew(parentId) {
   modalState.mode = 'new';
   modalState.id = null;
-  modalState.parentId = parentId || '2';
+  modalState.parentId = parentId || selectedFavParentId();
   modalState.isFolder = true;
   el('modalTitle').textContent = '新建文件夹';
   el('fldTitle').value = '';
@@ -1024,7 +1157,7 @@ function openNew(parentId) {
 function openMoveModal() {
   modalState.mode = 'move';
   modalState.id = null;
-  modalState.parentId = '2';
+  modalState.parentId = selectedFavParentId();
   modalState.isFolder = true;
   el('modalTitle').textContent = '移动 ' + multiSel.size + ' 项到';
   el('fldUrl').value = '';
@@ -1514,7 +1647,7 @@ function setupPageNav() {
   // （关键：不 preventDefault 时浏览器会把滚动「链式传导」到页面，绕过所有 JS 逻辑）
   window.addEventListener('wheel', e => {
     if (isNarrowMode()) return;   // 窄屏：不拦截，交给浏览器原生滚动
-    const side = /** @type {Element} */ (e.target).closest('.page-private .private-block, .page-favs .bm-list');
+  const side = /** @type {Element} */ (e.target).closest('.page-private .private-block, .page-favs .bm-list, .page-favs #folderTree');
     if (!side) return;
     e.stopImmediatePropagation();
     if (lock) { e.preventDefault(); return; }   // 翻页动画中：内部容器也不滚（否则落地时列表已被误滚）
@@ -1600,14 +1733,16 @@ function setupPageNav() {
       if (canUp || canDown) { return; }
       // 滚到头就停住：列表内部的滚动不该顺带把整页翻走（工作页工具列表同理）
       if (scrollable.closest('.page-private .private-block') ||
-          scrollable.closest('.page-favs .bm-list') ||
-          scrollable.closest('#workTools') ||
-          scrollable.closest('.work-note-body')) {
+        scrollable.closest('.page-favs .bm-list') ||
+        scrollable.closest('.page-favs .favs-sidebar') ||
+        scrollable.closest('#workTools') ||
+        scrollable.closest('.work-note-body')) {
         e.preventDefault();   // 禁止滚动链
         return;
       }
       // 其他容器滚到头 → 继续走翻页
     } else if (/** @type {Element} */ (e.target).closest('.page-private .private-shell') ||
+               /** @type {Element} */ (e.target).closest('.page-favs .favs-sidebar') ||
                (onPriv && sideRect &&
                 e.clientX >= sideRect.left - 8 && e.clientX <= sideRect.right + 8)) {
       e.preventDefault();   // 禁止滚动链：空白区域也不能带动页面
@@ -2055,4 +2190,4 @@ console.log('[OMOnewtab] build', BUILD);
 
 
 /* 仅测试使用：tools/smoke.mjs 通过动态 import 读取这些内部引用 */
-export const __test = { BUILD, PAGES, currentPage, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings, PRIVATE_MODE_KEY, PRIVATE_MODE_DEFAULT, normalizePrivateMode, loadPrivateMode, setPrivateMode, getPrivateMode: () => privateMode, renderPrivateFolder, NGA_TITLES_KEY, normalizeNgaTitles, loadNgaTitles, saveNgaTitles, ngaCachedTitle, bookmarkDisplayTitle, bookmarkDomainLabel, ngaBookmarksNeedingTitle, updateNgaButton, fetchNgaThreadTitle, completeNgaTitles, getNgaTitles: () => ngaTitles, parseNgaBookmarkUrl, isGenericBookmarkTitle, ngaOfflineLabel, cleanNgaTitle, workBoard };
+export const __test = { BUILD, PAGES, currentPage, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings, PRIVATE_MODE_KEY, PRIVATE_MODE_DEFAULT, normalizePrivateMode, loadPrivateMode, setPrivateMode, getPrivateMode: () => privateMode, renderPrivateFolder, NGA_TITLES_KEY, normalizeNgaTitles, loadNgaTitles, saveNgaTitles, ngaCachedTitle, bookmarkDisplayTitle, bookmarkDomainLabel, ngaBookmarksNeedingTitle, updateNgaButton, fetchNgaThreadTitle, completeNgaTitles, getNgaTitles: () => ngaTitles, parseNgaBookmarkUrl, isGenericBookmarkTitle, ngaOfflineLabel, cleanNgaTitle, ALL_FOLDERS, favSelectedFolderId, bookmarksUnder, renderFolderTree, selectFolderView, getFavSelectedFolder: () => favSelectedFolderId, workBoard };
