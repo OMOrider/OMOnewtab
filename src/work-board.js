@@ -1,16 +1,20 @@
 /* 工作页便签洞洞板：渲染、编辑弹窗、Pointer 拖动、键盘移动与 chrome.storage.local 持久化。 */
 import {
-  WORK_BOARD_STORAGE_KEY, MAX_NOTES, MAX_NOTE_TEXT, NOTE_COLORS, WORK_NOTE_EDGE,
+  WORK_BOARD_STORAGE_KEY, MAX_NOTES, MAX_NOTE_TEXT, NOTE_COLORS, WORK_NOTE_EDGE, MAX_LINKS,
   WORK_BOARD_IMPORT_MAX_BYTES,
-  normalizeNoteColor, normalizeWorkBoard, emptyWorkBoard, cloneWorkBoard, makeWorkNote,
+  normalizeNoteColor, normalizeWorkBoard, emptyWorkBoard, cloneWorkBoard, makeWorkNote, makeWorkLink,
   calcNoteRanges, normalizedToPixels, pixelsToNormalized, clampNum,
   serializeWorkBoardExport, parseWorkBoardImport
 } from './work-board-model.js';
 
 const ICONS = {
   edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
-  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>'
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1 6 4 3v2h-5v7M10 14H6v-2l4-3-1-6"/></svg>',
+  link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.2 1.2"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.2-1.2"/></svg>'
 };
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /**
  * @param {{ showToast?: (message: string, opts?: any) => any }} [deps]
@@ -20,6 +24,7 @@ export function createWorkBoard(deps) {
   const $ = (id) => /** @type {any} */ (document.getElementById(id));
   const canvas = $('workBoardCanvas');
   const noteLayer = $('workNoteLayer');
+  const linkLayer = $('workLinkLayer');
   const emptyState = $('workBoardEmpty');
   const emptyTitle = $('workBoardEmptyTitle');
   const emptySub = $('workBoardEmptySub');
@@ -50,6 +55,7 @@ export function createWorkBoard(deps) {
   let opener = null;
   let pendingFocusId = null;
   let drag = null;
+  let linkFromId = null;
   let saving = false;
   let moveSaveTimer = 0;
   let lastWritten = '';
@@ -181,6 +187,7 @@ export function createWorkBoard(deps) {
       const note = state.notes.find(n => n.id === el.dataset.id);
       if (note) positionNoteEl(el, note);
     }
+    renderLinks();
   }
 
   function positionSoon() {
@@ -191,6 +198,73 @@ export function createWorkBoard(deps) {
     const el = noteLayer.querySelector('.note[data-id="' + id + '"]');
     if (el && typeof el.focus === 'function') {
       try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+    }
+  }
+
+  function makeLinkId() {
+    return (window.crypto && typeof crypto.randomUUID === 'function')
+      ? 'link-' + crypto.randomUUID()
+      : 'link-' + Date.now() + '-' + Math.random().toString(16).slice(2, 8);
+  }
+
+  function updateLinkModeUi() {
+    if (linkFromId && !state.notes.some(n => n.id === linkFromId)) linkFromId = null;
+    canvas.classList.toggle('is-linking', !!linkFromId);
+    for (const el of noteLayer.children) {
+      el.classList.toggle('is-link-source', el.dataset.id === linkFromId);
+    }
+  }
+
+  /* 连线画在便签层下方的独立 SVG 层：锚点是纸张顶部居中的胶带/图钉位置 */
+  function renderLinks() {
+    while (linkLayer.firstChild) linkLayer.removeChild(linkLayer.firstChild);
+    if (!state.links || !state.links.length) return;
+    /** @type {Map<string, any>} */
+    const els = new Map();
+    for (const el of noteLayer.children) {
+      if (el.dataset && el.dataset.id && typeof el._left === 'number') els.set(el.dataset.id, el);
+    }
+    for (const link of state.links) {
+      const a = els.get(link.from);
+      const b = els.get(link.to);
+      if (!a || !b) continue;
+      const ax = a._left + (a.offsetWidth || 240) / 2;
+      const ay = a._top + 7;
+      const bx = b._left + (b.offsetWidth || 240) / 2;
+      const by = b._top + 7;
+      const dist = Math.hypot(bx - ax, by - ay);
+      const sag = Math.min(34, Math.max(10, dist * 0.07));
+      const cx = (ax + bx) / 2;
+      const cy = (ay + by) / 2 + sag;
+      const d = 'M ' + ax.toFixed(1) + ' ' + ay.toFixed(1) + ' Q ' + cx.toFixed(1) + ' ' + cy.toFixed(1) + ' ' + bx.toFixed(1) + ' ' + by.toFixed(1);
+      const g = document.createElementNS(SVG_NS, 'g');
+      g.setAttribute('class', 'work-link-group');
+      g.setAttribute('data-link-id', link.id);
+      const visible = document.createElementNS(SVG_NS, 'path');
+      visible.setAttribute('d', d);
+      visible.setAttribute('class', 'work-link');
+      visible.setAttribute('aria-hidden', 'true');
+      g.appendChild(visible);
+      const hit = document.createElementNS(SVG_NS, 'path');
+      hit.setAttribute('d', d);
+      hit.setAttribute('class', 'work-link-hit');
+      hit.setAttribute('tabindex', '0');
+      hit.setAttribute('role', 'button');
+      const na = state.notes.find(n => n.id === link.from);
+      const nb = state.notes.find(n => n.id === link.to);
+      const la = ((na && na.text.split('\n')[0]) || '便签').slice(0, 16);
+      const lb = ((nb && nb.text.split('\n')[0]) || '便签').slice(0, 16);
+      hit.setAttribute('aria-label', '取消连线：' + la + ' 与 ' + lb);
+      hit.addEventListener('click', e => { e.stopPropagation(); removeLinkWithUndo(link.id); });
+      hit.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          e.stopPropagation();
+          removeLinkWithUndo(link.id);
+        }
+      });
+      g.appendChild(hit);
+      linkLayer.appendChild(g);
     }
   }
 
@@ -212,7 +286,7 @@ export function createWorkBoard(deps) {
 
   function createNoteEl(note) {
     const el = /** @type {any} */ (document.createElement('article'));
-    el.className = 'note';
+    el.className = 'note' + (note.pinned ? ' is-pinned' : '') + (linkFromId === note.id ? ' is-link-source' : '');
     el.dataset.id = note.id;
     el.tabIndex = 0;
     el.setAttribute('role', 'group');
@@ -230,8 +304,22 @@ export function createWorkBoard(deps) {
     tape.setAttribute('aria-hidden', 'true');
     head.appendChild(tape);
 
+    const pin = document.createElement('span');
+    pin.className = 'note-pin';
+    pin.setAttribute('aria-hidden', 'true');
+    head.appendChild(pin);
+
     const actions = document.createElement('div');
     actions.className = 'note-actions';
+    actions.appendChild(noteActionButton('link', '连接到另一张便签（Esc 取消）', ICONS.link, () => startLinkMode(note.id)));
+    const pinBtn = noteActionButton('pin', note.pinned ? '拔下图钉（恢复移动）' : '用图钉固定（锁定位置）', ICONS.pin, () => togglePin(note.id));
+    if (note.pinned) {
+      pinBtn.classList.add('is-active');
+      pinBtn.setAttribute('aria-pressed', 'true');
+    } else {
+      pinBtn.setAttribute('aria-pressed', 'false');
+    }
+    actions.appendChild(pinBtn);
     actions.appendChild(noteActionButton('edit', '编辑便签', ICONS.edit, () => openEditor(note.id, el)));
     actions.appendChild(noteActionButton('delete', '删除便签', ICONS.trash, () => deleteNoteWithUndo(note.id)));
     head.appendChild(actions);
@@ -251,6 +339,14 @@ export function createWorkBoard(deps) {
     head.addEventListener('pointerdown', e => startDrag(e, note, el));
     el.addEventListener('focusin', () => onNoteFocus(note, el));
     el.addEventListener('keydown', e => onNoteKeydown(e, note, el));
+    el.addEventListener('click', e => {
+      if (!linkFromId) return;
+      const target = /** @type {Element} */ (e.target);
+      if (target && typeof target.closest === 'function' && target.closest('button')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      completeLink(linkFromId, note.id);
+    });
     return el;
   }
 
@@ -267,6 +363,8 @@ export function createWorkBoard(deps) {
     }
     emptyState.classList.toggle('hidden', state.notes.length > 0);
     countEl.textContent = state.notes.length + ' 张';
+    renderLinks();
+    updateLinkModeUi();
     syncBoardActions();
   }
 
@@ -302,6 +400,8 @@ export function createWorkBoard(deps) {
   function startDrag(e, note, el) {
     if (e.button !== undefined && e.button !== 0) return;
     if (e.target && e.target.closest && e.target.closest('button')) return;
+    if (linkFromId) return;
+    if (note.pinned) return;
     if (drag || !mask.classList.contains('hidden') || readOnly || loadFailed) return;
     const rect = canvas.getBoundingClientRect();
     const w = el.offsetWidth || 240;
@@ -343,7 +443,10 @@ export function createWorkBoard(deps) {
     else top = drag.startTop;
     drag.left = left;
     drag.top = top;
+    drag.el._left = left;
+    drag.el._top = top;
     drag.el.style.transform = 'translate3d(' + left + 'px, ' + top + 'px, 0)';
+    renderLinks();
     if (e.cancelable) e.preventDefault();
   }
 
@@ -370,6 +473,7 @@ export function createWorkBoard(deps) {
       n.x = d.originalX;
       n.y = d.originalY;
       positionNoteEl(d.el, n);
+      renderLinks();
       if (pendingExternal) { pendingExternal = false; loadBoard(); }
       return;
     }
@@ -395,6 +499,7 @@ export function createWorkBoard(deps) {
           n.y = d.originalY;
           const el = noteLayer.querySelector('.note[data-id="' + id + '"]');
           if (el) positionNoteEl(el, n);
+          renderLinks();
         }
         toast('移动保存失败：' + errorText(res), { type: 'error' });
         return;
@@ -437,6 +542,10 @@ export function createWorkBoard(deps) {
     else return;
     e.preventDefault();
     if (readOnly || loadFailed) return;
+    if (note.pinned) {
+      toast('便签已用图钉固定，拔下图钉后可移动', { duration: 2500 });
+      return;
+    }
     const rect = canvas.getBoundingClientRect();
     const w = el.offsetWidth || 240;
     const h = el.offsetHeight || 140;
@@ -450,6 +559,7 @@ export function createWorkBoard(deps) {
     note.y = p.y;
     note.updatedAt = Date.now();
     positionNoteEl(el, note);
+    renderLinks();
     const id = note.id;
     clearTimeout(moveSaveTimer);
     moveSaveTimer = setTimeout(() => {
@@ -483,6 +593,7 @@ export function createWorkBoard(deps) {
       return;
     }
     if (!mask.classList.contains('hidden')) return;
+    cancelLinkMode();
     const note = noteId ? state.notes.find(n => n.id === noteId) : null;
     if (noteId && !note) { toast('便签已不存在', { type: 'error' }); return; }
     editingId = note ? note.id : null;
@@ -604,19 +715,131 @@ export function createWorkBoard(deps) {
     }
   }
 
+  /* ===== 连线：点便签操作栏的连线图标 → 再点另一张便签完成连接；Esc/点空白取消 ===== */
+  function cancelLinkMode() {
+    if (!linkFromId) return;
+    linkFromId = null;
+    updateLinkModeUi();
+  }
+
+  function startLinkMode(id) {
+    if (readOnly || loadFailed) {
+      toast(readOnly ? '当前数据版本较新，便签为只读' : '读取便签失败，请先重试', { type: 'error' });
+      return;
+    }
+    if (!state.notes.some(n => n.id === id)) return;
+    if (linkFromId === id) { cancelLinkMode(); return; }
+    linkFromId = id;
+    updateLinkModeUi();
+    toast('请点击另一张便签完成连线（Esc 取消）', { duration: 2600 });
+  }
+
+  async function completeLink(fromId, toId) {
+    if (fromId === toId) {
+      cancelLinkMode();
+      toast('已取消连线');
+      return;
+    }
+    linkFromId = null;
+    updateLinkModeUi();
+    pendingFocusId = toId;
+    const res = await applyOp(working => {
+      if (!working.notes.some(n => n.id === fromId) || !working.notes.some(n => n.id === toId)) return { ok: false, reason: 'missing' };
+      const exists = working.links.some(l => (l.from === fromId && l.to === toId) || (l.from === toId && l.to === fromId));
+      if (exists) return { ok: false, reason: 'exists' };
+      if (working.links.length >= MAX_LINKS) return { ok: false, reason: 'limit' };
+      const link = makeWorkLink({ id: makeLinkId(), from: fromId, to: toId, now: Date.now() });
+      working.links.push(link);
+      return { ok: true, result: link };
+    });
+    if (!res.ok) {
+      if (res.reason === 'exists') toast('这两张便签已经连在一起了');
+      else toast('连线失败：' + errorText(res), { type: 'error' });
+      return;
+    }
+    focusNote(toId);
+    toast('已把两张便签连在一起');
+  }
+
+  async function removeLinkWithUndo(linkId) {
+    let removed = null;
+    const res = await applyOp(working => {
+      const idx = working.links.findIndex(l => l.id === linkId);
+      if (idx < 0) return { ok: false, reason: 'missing' };
+      removed = working.links[idx];
+      working.links.splice(idx, 1);
+      return { ok: true };
+    });
+    if (!res.ok) {
+      toast('取消连线失败：' + errorText(res), { type: 'error' });
+      return;
+    }
+    toast('已取消连线', {
+      actionLabel: '撤销',
+      duration: 6000,
+      onAction: async () => {
+        const target = removed;
+        const undo = await applyOp(working => {
+          if (!target) return { ok: false, reason: 'missing' };
+          if (!working.notes.some(n => n.id === target.from) || !working.notes.some(n => n.id === target.to)) return { ok: false, reason: 'missing' };
+          const exists = working.links.some(l => (l.from === target.from && l.to === target.to) || (l.from === target.to && l.to === target.from));
+          if (exists) return { ok: false, reason: 'exists' };
+          if (working.links.length >= MAX_LINKS) return { ok: false, reason: 'limit' };
+          working.links.push({ ...target });
+          return { ok: true };
+        });
+        if (!undo.ok) {
+          toast('撤销失败：' + errorText(undo), { type: 'error' });
+          return;
+        }
+        toast('已恢复连线');
+      }
+    });
+  }
+
+  /* ===== 图钉：把便签固定在板面上（锁定拖动与方向键移动），拔下后恢复可移动 ===== */
+  async function togglePin(id) {
+    if (readOnly || loadFailed) {
+      toast(readOnly ? '当前数据版本较新，便签为只读' : '读取便签失败，请先重试', { type: 'error' });
+      return;
+    }
+    if (!state.notes.some(n => n.id === id)) return;
+    pendingFocusId = id;
+    let pinnedNow = false;
+    const res = await applyOp(working => {
+      const n = working.notes.find(x => x.id === id);
+      if (!n) return { ok: false, reason: 'missing' };
+      n.pinned = !n.pinned;
+      n.updatedAt = Date.now();
+      pinnedNow = n.pinned;
+      return { ok: true, result: pinnedNow };
+    });
+    if (!res.ok) {
+      toast('图钉设置失败：' + errorText(res), { type: 'error' });
+      return;
+    }
+    focusNote(id);
+    toast(pinnedNow ? '已用图钉固定便签' : '已拔下图钉，便签可以移动了');
+  }
+
   async function deleteNoteWithUndo(id) {
     let removed = null;
+    /** @type {any[]} */
+    let removedLinks = [];
     const res = await applyOp(working => {
       const idx = working.notes.findIndex(x => x.id === id);
       if (idx < 0) return { ok: false, reason: 'missing' };
       removed = working.notes[idx];
+      removedLinks = working.links.filter(l => l.from === id || l.to === id);
       working.notes.splice(idx, 1);
+      working.links = working.links.filter(l => l.from !== id && l.to !== id);
       return { ok: true };
     });
     if (!res.ok) {
       toast('删除失败：' + errorText(res), { type: 'error' });
       return;
     }
+    if (linkFromId === id) cancelLinkMode();
     try { addBtn.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
     toast('已删除便签', {
       actionLabel: '撤销',
@@ -626,6 +849,10 @@ export function createWorkBoard(deps) {
           if (working.notes.some(x => x.id === removed.id)) return { ok: false, reason: 'exists' };
           if (working.notes.length >= MAX_NOTES) return { ok: false, reason: 'limit' };
           working.notes.push({ ...removed });
+          for (const rl of removedLinks) {
+            if (working.links.length >= MAX_LINKS) break;
+            if (!working.links.some(l => l.id === rl.id)) working.links.push({ ...rl });
+          }
           return { ok: true };
         });
         if (!undo.ok) {
@@ -848,6 +1075,12 @@ export function createWorkBoard(deps) {
       importInput.value = '';
       if (file) importWorkBoardFile(file);
     });
+    canvas.addEventListener('click', e => {
+      if (!linkFromId) return;
+      const target = /** @type {Element} */ (e.target);
+      if (target && typeof target.closest === 'function' && target.closest('.note')) return;
+      cancelLinkMode();
+    });
     retryBtn.addEventListener('click', () => { loadBoard(); });
     cancelBtn.addEventListener('click', () => closeEditor(true));
     saveBtn.addEventListener('click', () => { saveEditor(); });
@@ -897,6 +1130,8 @@ export function createWorkBoard(deps) {
     closeEditor,
     isDragging: () => Boolean(drag),
     cancelDrag: () => endDrag(true),
+    isLinking: () => Boolean(linkFromId),
+    cancelLinkMode,
     exportWorkBoardJSON,
     exportToFile,
     importWorkBoardText,

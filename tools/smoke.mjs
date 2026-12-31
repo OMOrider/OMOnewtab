@@ -265,6 +265,13 @@ check('工作页（第二页）是便签洞洞板：入口、空态、编辑弹�
   && /<button id="btnAddWorkNote" class="add-note-stub" type="button" title="新建便签" aria-label="新建便签">\s*<span class="add-stub-tape"[^>]*><\/span>[\s\S]*?class="add-stub-plus"[\s\S]*?写一张便签/.test(html)
   && /\.add-note-stub\s*\{[^}]*border-radius:\s*4px 4px 7px 5px[^}]*transform:\s*rotate\(-2\.6deg\)/.test(css)
   && /\.add-stub-tape\s*\{[^}]*top:\s*-7px/.test(css)
+  && /<div class="work-board-canvas" id="workBoardCanvas">\s*<svg class="work-link-layer" id="workLinkLayer" role="group" aria-label="便签连线"><\/svg>\s*<div class="work-note-layer" id="workNoteLayer">/.test(html)
+  && /\.work-link-layer\s*\{[^}]*z-index:\s*0[^}]*pointer-events:\s*none/.test(css)
+  && /\.work-note-layer\s*\{[^}]*z-index:\s*1/.test(css)
+  && /\.note-pin\s*\{[^}]*display:\s*none[^}]*top:\s*-10px/.test(css)
+  && /\.note\.is-pinned \.note-tape\s*\{\s*display:\s*none;\s*\}/.test(css)
+  && /\.note\.is-pinned \.note-pin\s*\{\s*display:\s*block;\s*\}/.test(css)
+  && /\.note\.is-link-source \.note-inner\s*\{[^}]*outline:\s*2px dashed/.test(css)
   && /@media \(max-width: 880px\)[\s\S]*?\.page-work \.page-inner\s*\{[^}]*height:\s*auto/.test(css));
 check('工作页便签只写入 chrome.storage.local，不新增权限也不走 sync',
   /WORK_BOARD_STORAGE_KEY = 'omo_work_board'/.test(code)
@@ -281,7 +288,13 @@ check('工作页提供导出/导入 JSON 入口：本地下载与本地文件选
   && /parseWorkBoardImport/.test(read('../src/work-board.js'))
   && /URL\.createObjectURL\(blob\)/.test(read('../src/work-board.js'))
   && /a\.download = res\.filename/.test(read('../src/work-board.js'))
-  && !/fetch\(|XMLHttpRequest|WebSocket|https?:\/\//.test(read('../src/work-board.js')));
+  && /makeWorkLink/.test(read('../src/work-board.js'))
+  && /togglePin/.test(read('../src/work-board.js'))
+  && /completeLink/.test(read('../src/work-board.js'))
+  && /removeLinkWithUndo/.test(read('../src/work-board.js'))
+  && /workBoard\.isLinking\(\)/.test(read('../newtab.js'))
+  && !/fetch\(|XMLHttpRequest|WebSocket/.test(read('../src/work-board.js'))
+  && !/https?:\/\//.test(read('../src/work-board.js').replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '')));
 {
   const m = wbModel;
   const e = m.emptyWorkBoard();
@@ -324,21 +337,40 @@ check('工作页提供导出/导入 JSON 入口：本地下载与本地文件选
   const sampleBoard = {
     version: 1, nextZ: 8,
     notes: [
-      { id: 'imp-1', text: '第一张\n位置在左下', color: 'mint', x: 0.15, y: 0.8, z: 2, createdAt: 111, updatedAt: 222 },
-      { id: 'imp-2', text: '第二张', color: 'lilac', x: 0.72, y: 0.25, z: 7, createdAt: 333, updatedAt: 444 }
-    ]
+      { id: 'imp-1', text: '第一张\n位置在左下', color: 'mint', x: 0.15, y: 0.8, z: 2, pinned: true, createdAt: 111, updatedAt: 222 },
+      { id: 'imp-2', text: '第二张', color: 'lilac', x: 0.72, y: 0.25, z: 7, pinned: false, createdAt: 333, updatedAt: 444 }
+    ],
+    links: [{ id: 'link-1', from: 'imp-2', to: 'imp-1', createdAt: 555 }]
   };
   const exportedObj = m.buildWorkBoardExport(sampleBoard, Date.UTC(2026, 11, 31, 4, 0, 0));
   exportedObj.board.notes[0].x = 0.99;
   check('导出模型：附带应用/类型/导出时间，且不改动内存看板', exportedObj.app === 'OMOnewtab' && exportedObj.kind === 'work-board' && exportedObj.exportedAt === '2026-12-31T04:00:00.000Z' && sampleBoard.notes[0].x === 0.15);
   const expText = m.serializeWorkBoardExport(sampleBoard, Date.UTC(2026, 11, 31, 4, 0, 0));
   const parsedExp = m.parseWorkBoardImport(expText);
-  check('导入模型：导出 JSON 可完整回读（内容/颜色/坐标/层级/时间戳）',
+  check('导入模型：导出 JSON 可完整回读（内容/颜色/坐标/层级/时间戳 + 图钉/连线）',
     parsedExp.ok && parsedExp.warnings.length === 0 && parsedExp.rawCount === 2 && JSON.stringify(parsedExp.board) === JSON.stringify(sampleBoard));
   const parsedRaw = m.parseWorkBoardImport(JSON.stringify(sampleBoard));
   check('导入模型：兼容直接保存的看板对象（无信封）', parsedRaw.ok && JSON.stringify(parsedRaw.board) === JSON.stringify(sampleBoard));
   const parsedEmpty = m.parseWorkBoardImport(JSON.stringify({ version: 1, nextZ: 1, notes: [] }));
   check('导入模型：空看板文件合法（用于清空/迁移）', parsedEmpty.ok && parsedEmpty.board.notes.length === 0);
+  const oldBoard = m.normalizeWorkBoard({ version: 1, nextZ: 1, notes: [{ id: 'old-1', text: '旧数据', color: 'blue' }] });
+  check('兼容旧数据：缺省图钉/连线时补为 false / 空数组', oldBoard.board.notes[0].pinned === false && Array.isArray(oldBoard.board.links) && oldBoard.board.links.length === 0);
+  const linkBoard = m.normalizeWorkBoard({ version: 1, nextZ: 3, notes: [
+    { id: 'a', text: 'A', color: 'blue', x: 0.2, y: 0.2, z: 1 },
+    { id: 'b', text: 'B', color: 'mint', x: 0.7, y: 0.6, z: 2 }
+  ], links: [
+    { id: 'l1', from: 'a', to: 'b', createdAt: 10 },
+    { id: 'l2', from: 'b', to: 'a', createdAt: 20 },
+    { id: 'l1', from: 'a', to: 'b', createdAt: 30 },
+    { id: 'l3', from: 'a', to: 'a', createdAt: 40 },
+    { id: 'l4', from: 'a', to: '不存在', createdAt: 50 },
+    null
+  ] });
+  check('连线模型：只保留两端存在、非自连、id/无向对不重复的连线（保留图钉字段）',
+    linkBoard.board.links.length === 1 && linkBoard.board.links[0].id === 'l1' && linkBoard.board.links[0].from === 'a' && linkBoard.board.links[0].to === 'b' && linkBoard.board.links[0].createdAt === 10
+    && linkBoard.issues.includes('duplicate-link') && linkBoard.issues.includes('invalid-link') && linkBoard.board.notes[0].pinned === false && linkBoard.board.notes[1].pinned === false);
+  const madeLink = m.makeWorkLink({ id: 'link-z', from: 'a', to: 'b', now: 123 });
+  check('连线模型：新建连线字段完整', madeLink.id === 'link-z' && madeLink.from === 'a' && madeLink.to === 'b' && madeLink.createdAt === 123);
   const parsedDirty = m.parseWorkBoardImport(JSON.stringify({ version: 1, nextZ: 1, notes: [
     { id: 'a', text: 'x'.repeat(4100), color: 'mint', x: 2, y: -1, z: 1 },
     { id: 'a', text: '重复', color: 'blue', x: 0.5, y: 0.5, z: 2 },

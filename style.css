@@ -937,8 +937,42 @@ body.modal-open { overflow: hidden; }
 .work-note-layer {
   position: absolute;
   inset: 0;
+  z-index: 1;
   isolation: isolate;
   pointer-events: none;
+}
+.work-link-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.work-link {
+  fill: none;
+  stroke: rgba(24, 95, 165, 0.42);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  filter: drop-shadow(0 1px 1px rgba(24, 95, 165, 0.12));
+  transition: stroke 0.15s ease, stroke-width 0.15s ease;
+}
+.work-link-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.work-link-hit:focus-visible { outline: none; }
+.work-link-group:hover .work-link,
+.work-link-group:focus-within .work-link { stroke: var(--primary); stroke-width: 2.2; }
+.work-board-canvas.is-linking .note,
+.work-board-canvas.is-linking .note-head { cursor: crosshair; }
+.note.is-link-source .note-inner {
+  outline: 2px dashed var(--primary);
+  outline-offset: 4px;
 }
 
 /* 便签纸张：冷调低饱和四色，正文用系统字体 */
@@ -1017,6 +1051,36 @@ body.modal-open { overflow: hidden; }
   opacity: 0.92;
   pointer-events: none;
 }
+.note-pin {
+  display: none;
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  width: 15px;
+  height: 15px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff 0 12%, #ef7a70 28%, #c0392b 62%, #7f1d1d 100%);
+  box-shadow: 0 3px 5px rgba(60, 20, 20, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.5);
+  pointer-events: none;
+  z-index: 2;
+}
+.note-pin::after {
+  content: '';
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  width: 2px;
+  height: 11px;
+  transform: translateX(-50%) rotate(16deg);
+  transform-origin: top center;
+  background: linear-gradient(180deg, #d7dde4, #8793a1);
+  border-radius: 1px;
+  box-shadow: 0 2px 2px rgba(30, 50, 80, 0.25);
+}
+.note.is-pinned .note-tape { display: none; }
+.note.is-pinned .note-pin { display: block; }
+.note.is-pinned .note-head { cursor: default; }
 .note-actions {
   position: absolute;
   top: 4px;
@@ -1046,6 +1110,7 @@ body.modal-open { overflow: hidden; }
 }
 .note-action svg { width: 13px; height: 13px; display: block; }
 .note-action:hover { background: rgba(255, 255, 255, 0.62); color: var(--primary); }
+.note-action[data-action="pin"].is-active { color: var(--primary); }
 .note-action[data-action="delete"]:hover { color: var(--danger); }
 .note-action:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; background: rgba(255, 255, 255, 0.55); }
 .note-body {

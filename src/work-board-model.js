@@ -9,6 +9,7 @@ export const WORK_NOTE_EDGE = 6;
 export const WORK_BOARD_EXPORT_APP = 'OMOnewtab';
 export const WORK_BOARD_EXPORT_KIND = 'work-board';
 export const WORK_BOARD_IMPORT_MAX_BYTES = 2 * 1024 * 1024;
+export const MAX_LINKS = 200;
 
 /**
  * @typedef {{
@@ -18,6 +19,7 @@ export const WORK_BOARD_IMPORT_MAX_BYTES = 2 * 1024 * 1024;
  *   x: number,
  *   y: number,
  *   z: number,
+ *   pinned: boolean,
  *   createdAt: number,
  *   updatedAt: number
  * }} WorkNote
@@ -25,9 +27,19 @@ export const WORK_BOARD_IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 
 /**
  * @typedef {{
+ *   id: string,
+ *   from: string,
+ *   to: string,
+ *   createdAt: number
+ * }} WorkLink
+ */
+
+/**
+ * @typedef {{
  *   version: number,
  *   nextZ: number,
- *   notes: WorkNote[]
+ *   notes: WorkNote[],
+ *   links: WorkLink[]
  * }} WorkBoard
  */
 
@@ -51,7 +63,7 @@ export function normalizeNoteColor(color) {
 
 /** @returns {WorkBoard} */
 export function emptyWorkBoard() {
-  return { version: WORK_BOARD_SCHEMA_VERSION, nextZ: 1, notes: [] };
+  return { version: WORK_BOARD_SCHEMA_VERSION, nextZ: 1, notes: [], links: [] };
 }
 
 /**
@@ -64,15 +76,16 @@ export function cloneWorkBoard(board) {
     version: WORK_BOARD_SCHEMA_VERSION,
     nextZ: board.nextZ,
     notes: board.notes.map(n => ({
-      id: n.id, text: n.text, color: n.color, x: n.x, y: n.y, z: n.z,
+      id: n.id, text: n.text, color: n.color, x: n.x, y: n.y, z: n.z, pinned: n.pinned === true,
       createdAt: n.createdAt, updatedAt: n.updatedAt
-    }))
+    })),
+    links: (board.links || []).map(l => ({ id: l.id, from: l.from, to: l.to, createdAt: l.createdAt }))
   };
 }
 
 /**
  * 新建一张便签（调用方负责分配 id/z 与坐标）。
- * @param {{ id: string, text: string, color: string, x: number, y: number, z: number, now?: number }} fields
+ * @param {{ id: string, text: string, color: string, x: number, y: number, z: number, pinned?: boolean, now?: number }} fields
  * @returns {WorkNote}
  */
 export function makeWorkNote(fields) {
@@ -84,9 +97,20 @@ export function makeWorkNote(fields) {
     x: clampNum(Number.isFinite(fields.x) ? fields.x : 0.45, 0, 1),
     y: clampNum(Number.isFinite(fields.y) ? fields.y : 0.40, 0, 1),
     z: Number.isFinite(fields.z) && fields.z > 0 ? Math.floor(fields.z) : 1,
+    pinned: fields.pinned === true,
     createdAt: now,
     updatedAt: now
   };
+}
+
+/**
+ * 新建一条连接两张便签的连线（调用方负责校验两张便签存在与不重复）。
+ * @param {{ id: string, from: string, to: string, now?: number }} fields
+ * @returns {WorkLink}
+ */
+export function makeWorkLink(fields) {
+  const now = Number.isFinite(fields.now) ? Number(fields.now) : Date.now();
+  return { id: String(fields.id), from: String(fields.from), to: String(fields.to), createdAt: now };
 }
 
 /**
@@ -137,6 +161,7 @@ export function normalizeWorkBoard(raw, now = Date.now()) {
       x: clampNum(Number.isFinite(item.x) ? Number(item.x) : 0.45, 0, 1),
       y: clampNum(Number.isFinite(item.y) ? Number(item.y) : 0.40, 0, 1),
       z: Number.isFinite(item.z) && item.z > 0 ? Math.floor(Number(item.z)) : notes.length + 1,
+      pinned: item.pinned === true,
       createdAt: created,
       updatedAt: updated
     });
@@ -146,8 +171,33 @@ export function normalizeWorkBoard(raw, now = Date.now()) {
   if (duplicateCount) issues.push('duplicate-id');
   const maxZ = notes.reduce((m, n) => Math.max(m, n.z), 0);
   const rawNextZ = Number.isFinite(raw.nextZ) && raw.nextZ > 0 ? Math.floor(Number(raw.nextZ)) : 0;
+  /* 连线：只保留两端都存在、非自连、id 与无向端点对均不重复的条目；旧数据/旧备份没有 links 视为空 */
+  const noteIds = new Set(notes.map(n => n.id));
+  if (raw.links !== undefined && !Array.isArray(raw.links)) issues.push('invalid-links');
+  const rawLinks = Array.isArray(raw.links) ? raw.links : [];
+  /** @type {WorkLink[]} */
+  const links = [];
+  const seenLinkIds = new Set();
+  const seenPairs = new Set();
+  let invalidLinks = 0;
+  let duplicateLinks = 0;
+  for (const item of rawLinks) {
+    if (!item || typeof item !== 'object') { invalidLinks++; continue; }
+    if (typeof item.id !== 'string' || !item.id.trim()) { invalidLinks++; continue; }
+    if (typeof item.from !== 'string' || typeof item.to !== 'string' || item.from === item.to) { invalidLinks++; continue; }
+    if (!noteIds.has(item.from) || !noteIds.has(item.to)) { invalidLinks++; continue; }
+    const pair = [item.from, item.to].sort().join('|');
+    if (seenLinkIds.has(item.id) || seenPairs.has(pair)) { duplicateLinks++; continue; }
+    if (links.length >= MAX_LINKS) { invalidLinks++; continue; }
+    seenLinkIds.add(item.id);
+    seenPairs.add(pair);
+    const created = Number.isFinite(item.createdAt) && item.createdAt > 0 ? Number(item.createdAt) : now;
+    links.push({ id: item.id, from: item.from, to: item.to, createdAt: created });
+  }
+  if (invalidLinks) issues.push('invalid-link');
+  if (duplicateLinks) issues.push('duplicate-link');
   return {
-    board: { version: WORK_BOARD_SCHEMA_VERSION, nextZ: Math.max(rawNextZ, maxZ + 1), notes },
+    board: { version: WORK_BOARD_SCHEMA_VERSION, nextZ: Math.max(rawNextZ, maxZ + 1), notes, links },
     readOnly: false,
     issues
   };
