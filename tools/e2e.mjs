@@ -294,16 +294,17 @@ try {
   const homeLayout = JSON.parse(await ev(`(() => {
     const q = s => document.querySelector(s);
     const rect = e => { const r = e.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height), cx: Math.round((r.left + r.right) / 2) }; };
-    const wrap = q('#searchWrap'), head = q('.page-home .tool-head'), list = q('#workTools');
-    const title = q('.page-home .tool-head .list-title');
+    const wrap = q('#searchWrap'), list = q('#workTools');
     const items = [...document.querySelectorAll('#workTools .tool-item')];
     const cs = getComputedStyle(list);
     const irs = items.map(rect);
     return JSON.stringify({
-      wrap: rect(wrap), head: rect(head), title: rect(title), list: rect(list), display: cs.display, dir: cs.flexDirection, overflowY: cs.overflowY,
+      wrap: rect(wrap), list: rect(list), display: cs.display, dir: cs.flexDirection, overflowY: cs.overflowY,
       count: items.length,
       singleColumn: irs.every((r, i) => Math.abs(r.left - irs[0].left) <= 1 && (i === 0 || r.top > irs[i - 1].top)),
       viewportCenter: Math.round(window.innerWidth / 2),
+      hasWorkHeader: !!q('#pageHome .tool-head'),
+      hasWorkHeaderText: [...document.querySelectorAll('#pageHome .list-title')].some(e => e.textContent.trim() === '工作工具'),
       searchFocusShadow: getComputedStyle(q('#search')).boxShadow,
       bodyBg: getComputedStyle(document.body).backgroundImage,
       hasBadge: !!q('#searchEngineBadge'), hasIsEmpty: wrap.classList.contains('is-empty'),
@@ -311,7 +312,8 @@ try {
     });
   })()`));
   check('首页工具区保持单列：flex column、所有工具项左对齐且逐行向下', homeLayout.display === 'flex' && homeLayout.dir === 'column' && homeLayout.count >= 1 && homeLayout.singleColumn && homeLayout.overflowY === 'auto', JSON.stringify({ display: homeLayout.display, dir: homeLayout.dir, count: homeLayout.count, singleColumn: homeLayout.singleColumn, overflowY: homeLayout.overflowY }));
-  check('首页工具保持单列并居中：标题 / 列表 / 搜索框中轴对齐（列表 ≤420px，不再左对齐 600px）', homeLayout.wrap.width === 600 && homeLayout.list.width > 0 && homeLayout.list.width <= 421 && Math.abs(homeLayout.list.cx - homeLayout.viewportCenter) <= 1 && Math.abs(homeLayout.title.cx - homeLayout.viewportCenter) <= 1 && Math.abs(homeLayout.wrap.cx - homeLayout.viewportCenter) <= 1 && homeLayout.list.left > homeLayout.wrap.left + 80, JSON.stringify({ wrap: homeLayout.wrap, list: homeLayout.list, title: homeLayout.title, viewportCenter: homeLayout.viewportCenter }));
+  check('首页已去掉「工作工具」表头', !homeLayout.hasWorkHeader && !homeLayout.hasWorkHeaderText, JSON.stringify({ hasWorkHeader: homeLayout.hasWorkHeader, hasWorkHeaderText: homeLayout.hasWorkHeaderText }));
+  check('首页工具保持单列并居中：列表与搜索框中轴对齐（列表 ≤420px，不再左对齐 600px）', homeLayout.wrap.width === 600 && homeLayout.list.width > 0 && homeLayout.list.width <= 421 && Math.abs(homeLayout.list.cx - homeLayout.viewportCenter) <= 1 && Math.abs(homeLayout.wrap.cx - homeLayout.viewportCenter) <= 1 && homeLayout.list.left > homeLayout.wrap.left + 80, JSON.stringify({ wrap: homeLayout.wrap, list: homeLayout.list, viewportCenter: homeLayout.viewportCenter }));
   check('首页轻质感生效：背景含径向高光、搜索框有静态微阴影', /radial-gradient/.test(homeLayout.bodyBg) && /0px 4px 16px/.test(homeLayout.searchFocusShadow), JSON.stringify({ bodyBg: homeLayout.bodyBg.slice(0, 90), shadow: homeLayout.searchFocusShadow }));
   check('搜索不再有多引擎标签 / 空态标记，初始清空按钮隐藏', !homeLayout.hasBadge && !homeLayout.hasIsEmpty && homeLayout.clearHidden, JSON.stringify({ hasBadge: homeLayout.hasBadge, hasIsEmpty: homeLayout.hasIsEmpty, clearHidden: homeLayout.clearHidden }));
   await ev(`(() => { const i = document.getElementById('search'); i.value = 'react'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);

@@ -396,15 +396,16 @@ check('工作页仍有搜索框', /id="searchWrap"/.test(html));
 check('代码不再搬运搜索框', !/syncSearchAnchor|syncSearchToCurrentPage/.test(code));
 check('收藏页标题栏顶对齐（12px 上内边距）',
   /\.page-favs \.list-head\s*\{[^}]*padding-top:\s*12px/.test(css));
-check('首页工具区保持单列（用户偏好），标题与 420px 工具列表恢复居中',
-  /\.page-home \.tool-head\s*\{\s*flex:\s*0 0 auto;?\s*\}/.test(css)
-  && !/\.page-home \.tool-head\s*\{[^}]*(max-width:\s*600px|justify-content:\s*flex-start)/.test(css)
-  && /\.tool-head\s*\{[^}]*display:\s*flex[^}]*justify-content:\s*center/.test(css)
+const homeHtml = html.slice(html.indexOf('id="pageHome"'), html.indexOf('id="pageWork"'));
+check('首页工具区保持单列居中，且已去掉「工作工具」表头',
+  !/class="tool-head"|工作工具/.test(homeHtml)
+  && /<div id="workTools" class="tool-list"><\/div>/.test(homeHtml)
+  && !/\.page-home \.tool-head/.test(css)
   && /\.tool-list\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*max-width:\s*420px[^}]*margin:\s*0 auto/.test(css)
   && /\.page-home #workTools\s*\{[^}]*flex:\s*1 1 auto[^}]*overflow-y:\s*auto/.test(css)
   && !/\.page-home #workTools\s*\{[^}]*(max-width:\s*600px|width:\s*100%)/.test(css)
   && /\.tool-item\s*\{[^}]*text-align:\s*left/.test(css)
-  && !/\.page-home (?:#workTools|\.tool-list|\.tool-head)[^{]*\{[^}]*display:\s*grid/.test(css));
+  && !/\.page-home (?:#workTools|\.tool-list)[^{]*\{[^}]*display:\s*grid/.test(css));
 check('首页键盘焦点可见与占位文字可读性',
   /\.tool-item:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--primary\)[^}]*outline-offset:\s*2px/.test(css)
   && /\.search-clear:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--primary\)/.test(css)
