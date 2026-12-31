@@ -322,6 +322,13 @@ async function key(k, modifiers = 0) {
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
   await sleep(110);
 }
+async function clickNoteCenter(id, selector = '.note-body') {
+  const p = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note[data-id="${id}"] ${selector}'); const r = el.getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`));
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: p.x, y: p.y, button: 'left', buttons: 1, clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: p.x, y: p.y, button: 'left', buttons: 0, clickCount: 1 });
+  await sleep(450);
+}
 
 try {
   await connect();
@@ -697,11 +704,26 @@ try {
   const badImport = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; const lastToast = [...document.querySelectorAll('.toast-text')].pop(); return JSON.stringify({ count: document.querySelectorAll('#workNoteLayer .note').length, noteId: raw.notes[0] && raw.notes[0].id, noteCount: raw.notes.length, toast: lastToast && lastToast.textContent, isError: lastToast ? !!lastToast.parentElement && lastToast.parentElement.classList.contains('toast-error') : false }); })()`));
   check('导入未来版本/非法 JSON 被拒绝：保留现有便签并提示错误', badImport.count === 1 && badImport.noteId === 'long-1' && badImport.noteCount === 1 && badImport.toast === '导入失败：文件来自更新版本，当前版本无法导入' && badImport.isError === true, JSON.stringify(badImport));
 
-  /* 图钉：固定在板面、锁定拖动/方向键移动，拔下恢复 */
-  await ev(`document.querySelector('#workNoteLayer .note[data-id="long-1"] [data-action="pin"]').click()`);
-  await sleep(500);
-  const pinned = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note[data-id="long-1"]'); const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; const pin = el.querySelector('.note-pin'); const tape = el.querySelector('.note-tape'); return JSON.stringify({ cls: el.className, pinned: raw.notes[0].pinned, pinDisplay: getComputedStyle(pin).display, tapeDisplay: getComputedStyle(tape).display, pressed: el.querySelector('[data-action="pin"]').getAttribute('aria-pressed'), toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent }); })()`));
-  check('点图钉可把便签固定在板上：显示红色图钉、隐藏胶带、写入 pinned', pinned.pinned === true && /is-pinned/.test(pinned.cls) && pinned.pinDisplay === 'block' && pinned.tapeDisplay === 'none' && pinned.pressed === 'true' && pinned.toast === '已用图钉固定便签', JSON.stringify(pinned));
+  /* 右下角图钉按钮 → 图钉模式 → 点击便签固定/拔下；图钉只固定位置，便签操作栏只保留编辑/删除 */
+  const noteActions = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('#workNoteLayer .note[data-id="long-1"] .note-action')].map(b => b.dataset.action))`));
+  const cornerTools = JSON.parse(await ev(`(() => { const tools = document.getElementById('workModeTools').getBoundingClientRect(); const add = document.getElementById('btnAddWorkNote').getBoundingClientRect(); const pin = document.getElementById('btnPinMode'); const link = document.getElementById('btnLinkMode'); const br = document.getElementById('workBoard').getBoundingClientRect(); return JSON.stringify({ actions: ${JSON.stringify(noteActions)}, pinLabel: pin.getAttribute('aria-label'), linkLabel: link.getAttribute('aria-label'), pinPressed: pin.getAttribute('aria-pressed'), linkPressed: link.getAttribute('aria-pressed'), toolsRight: Math.round(br.right - tools.right), toolsBottom: Math.round(br.bottom - tools.bottom), nearAdd: Math.round(add.left - tools.right), inCorner: tools.left > br.left + br.width / 2 && tools.top > br.top + br.height / 2 }); })()`));
+  check('图钉/连线入口移到洞洞板右下角（紧邻新建便签纸），便签操作栏只保留编辑/删除', cornerTools.actions.join(',') === 'edit,delete' && cornerTools.pinLabel === '图钉模式' && cornerTools.linkLabel === '连线模式' && cornerTools.pinPressed === 'false' && cornerTools.linkPressed === 'false' && cornerTools.toolsRight >= 0 && cornerTools.toolsRight <= 240 && cornerTools.toolsBottom >= 0 && cornerTools.toolsBottom <= 60 && cornerTools.nearAdd >= 0 && cornerTools.nearAdd <= 30 && cornerTools.inCorner, JSON.stringify(cornerTools));
+  await ev(`document.getElementById('btnPinMode').click()`);
+  await sleep(200);
+  const pinModeOn = JSON.parse(await ev(`JSON.stringify({ pressed: document.getElementById('btnPinMode').getAttribute('aria-pressed'), cls: document.getElementById('btnPinMode').className, pinning: document.getElementById('workBoardCanvas').classList.contains('is-pinning'), tool: document.getElementById('workBoardCanvas').dataset.tool, toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent })`));
+  await key('Escape');
+  await sleep(180);
+  const pinModeEscOff = JSON.parse(await ev(`JSON.stringify({ pressed: document.getElementById('btnPinMode').getAttribute('aria-pressed'), pinning: document.getElementById('workBoardCanvas').classList.contains('is-pinning'), tool: document.getElementById('workBoardCanvas').dataset.tool })`));
+  check('点右下角图钉按钮进入图钉模式（按钮高亮+提示），Esc 退出模式', pinModeOn.pressed === 'true' && /is-active/.test(pinModeOn.cls) && pinModeOn.pinning && pinModeOn.tool === 'pin' && pinModeOn.toast === '图钉模式：点击便签固定或拔下图钉（Esc 退出）' && pinModeEscOff.pressed === 'false' && !pinModeEscOff.pinning && pinModeEscOff.tool === '', JSON.stringify({ pinModeOn, pinModeEscOff }));
+  await ev(`document.getElementById('btnPinMode').click()`);
+  await sleep(180);
+  await clickNoteCenter('long-1');
+  const pinned = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note[data-id="long-1"]'); const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; const pin = el.querySelector('.note-pin'); const tape = el.querySelector('.note-tape'); return JSON.stringify({ cls: el.className, pinned: raw.notes[0].pinned, pinDisplay: getComputedStyle(pin).display, tapeDisplay: getComputedStyle(tape).display, modePressed: document.getElementById('btnPinMode').getAttribute('aria-pressed'), pinning: document.getElementById('workBoardCanvas').classList.contains('is-pinning'), toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent }); })()`));
+  check('图钉模式下点便签固定：显示红色图钉、隐藏胶带、写入 pinned，模式保持激活', pinned.pinned === true && /is-pinned/.test(pinned.cls) && pinned.pinDisplay === 'block' && pinned.tapeDisplay === 'none' && pinned.modePressed === 'true' && pinned.pinning && pinned.toast === '已用图钉固定便签', JSON.stringify(pinned));
+  await key('Escape');
+  await sleep(180);
+  const pinAfterEsc = JSON.parse(await ev(`JSON.stringify({ pinned: JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board.notes[0].pinned, pressed: document.getElementById('btnPinMode').getAttribute('aria-pressed'), pinning: document.getElementById('workBoardCanvas').classList.contains('is-pinning') })`));
+  check('固定后可按 Esc 退出图钉模式，便签保持固定', pinAfterEsc.pinned === true && pinAfterEsc.pressed === 'false' && !pinAfterEsc.pinning, JSON.stringify(pinAfterEsc));
   const pinDragBox = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note[data-id="long-1"]'); const r = el.getBoundingClientRect(); const hr = el.querySelector('.note-head').getBoundingClientRect(); const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ left: r.left, top: r.top, headX: hr.left + 30, headY: hr.top + hr.height / 2, x: raw.notes[0].x, y: raw.notes[0].y, sets: window.__localSets }); })()`));
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pinDragBox.headX, y: pinDragBox.headY });
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pinDragBox.headX, y: pinDragBox.headY, button: 'left', buttons: 1, clickCount: 1 });
@@ -715,10 +737,15 @@ try {
   await sleep(400);
   const pinKeyAfter = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note[data-id="long-1"]'); const r = el.getBoundingClientRect(); const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top), x: raw.notes[0].x, setsDelta: window.__localSets - ${pinKeyBefore.sets}, toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent }); })()`));
   check('用图钉固定的便签方向键也不移动并提示原因', pinKeyAfter.left === pinKeyBefore.left && pinKeyAfter.top === pinKeyBefore.top && pinKeyAfter.x === pinKeyBefore.x && pinKeyAfter.setsDelta === 0 && pinKeyAfter.toast === '便签已用图钉固定，拔下图钉后可移动', JSON.stringify({ pinKeyBefore, pinKeyAfter }));
-  await ev(`document.querySelector('#workNoteLayer .note[data-id="long-1"] [data-action="pin"]').click()`);
-  await sleep(500);
-  const unpinned = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note[data-id="long-1"]'); const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ cls: el.className, pinned: raw.notes[0].pinned, pinDisplay: getComputedStyle(el.querySelector('.note-pin')).display, tapeDisplay: getComputedStyle(el.querySelector('.note-tape')).display, pressed: el.querySelector('[data-action="pin"]').getAttribute('aria-pressed'), toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent }); })()`));
-  check('再点图钉拔下：恢复胶带并解除位置锁定', unpinned.pinned === false && !/is-pinned/.test(unpinned.cls) && unpinned.pinDisplay === 'none' && unpinned.tapeDisplay !== 'none' && unpinned.pressed === 'false' && unpinned.toast === '已拔下图钉，便签可以移动了', JSON.stringify(unpinned));
+  await ev(`document.getElementById('btnPinMode').click()`);
+  await sleep(180);
+  await clickNoteCenter('long-1');
+  const unpinned = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note[data-id="long-1"]'); const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ cls: el.className, pinned: raw.notes[0].pinned, pinDisplay: getComputedStyle(el.querySelector('.note-pin')).display, tapeDisplay: getComputedStyle(el.querySelector('.note-tape')).display, modePressed: document.getElementById('btnPinMode').getAttribute('aria-pressed'), pinning: document.getElementById('workBoardCanvas').classList.contains('is-pinning'), toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent }); })()`));
+  check('图钉模式下再点同一张便签拔下：恢复胶带并解除位置锁定', unpinned.pinned === false && !/is-pinned/.test(unpinned.cls) && unpinned.pinDisplay === 'none' && unpinned.tapeDisplay !== 'none' && unpinned.modePressed === 'true' && unpinned.pinning && unpinned.toast === '已拔下图钉，便签可以移动了', JSON.stringify(unpinned));
+  await ev(`document.getElementById('btnPinMode').click()`);
+  await sleep(180);
+  const pinModeOff = JSON.parse(await ev(`JSON.stringify({ pressed: document.getElementById('btnPinMode').getAttribute('aria-pressed'), pinning: document.getElementById('workBoardCanvas').classList.contains('is-pinning'), tool: document.getElementById('workBoardCanvas').dataset.tool })`));
+  check('再点一次图钉按钮退出图钉模式', pinModeOff.pressed === 'false' && !pinModeOff.pinning && pinModeOff.tool === '', JSON.stringify(pinModeOff));
 
   /* 连线：新增第二张便签 → 从第一张进入连线模式 → 点第二张连接 → 拖动跟随 → 重复/取消/撤销 */
   await ev(`document.getElementById('btnAddWorkNote').click()`);
@@ -728,17 +755,24 @@ try {
   const twoNotes = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ count: raw.notes.length, ids: raw.notes.map(n => n.id), texts: raw.notes.map(n => n.text), links: raw.links, groups: document.querySelectorAll('#workLinkLayer .work-link-group').length }); })()`));
   check('新增第二张便签后看板为 2 张且初始无连线', twoNotes.count === 2 && twoNotes.ids[0] === 'long-1' && twoNotes.texts[1] === '第二张便签\n用来测试连线' && Array.isArray(twoNotes.links) && twoNotes.links.length === 0 && twoNotes.groups === 0, JSON.stringify({ ...twoNotes, texts: twoNotes.texts.map(t => t.slice(0, 10)) }));
   const secondId = twoNotes.ids[1];
-  await ev(`document.querySelector('#workNoteLayer .note[data-id="long-1"] [data-action="link"]').click()`);
-  await sleep(250);
-  const linkMode = JSON.parse(await ev(`JSON.stringify({ linking: document.getElementById('workBoardCanvas').classList.contains('is-linking'), source: document.querySelector('#workNoteLayer .note[data-id="long-1"]').classList.contains('is-link-source'), toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent })`));
-  check('点连线图标进入连线模式：源便签虚线高亮并提示选另一张', linkMode.linking && linkMode.source && linkMode.toast === '请点击另一张便签完成连线（Esc 取消）', JSON.stringify(linkMode));
+  await ev(`document.getElementById('btnLinkMode').click()`);
+  await sleep(220);
+  const linkModeEnter = JSON.parse(await ev(`JSON.stringify({ pressed: document.getElementById('btnLinkMode').getAttribute('aria-pressed'), cls: document.getElementById('btnLinkMode').className, linking: document.getElementById('workBoardCanvas').classList.contains('is-linking'), tool: document.getElementById('workBoardCanvas').dataset.tool, sources: document.querySelectorAll('#workNoteLayer .note.is-link-source').length, toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent })`));
+  check('点右下角连线按钮进入连线模式：按钮高亮、等待选择第一张便签', linkModeEnter.pressed === 'true' && /is-active/.test(linkModeEnter.cls) && linkModeEnter.linking && linkModeEnter.tool === 'link' && linkModeEnter.sources === 0 && linkModeEnter.toast === '连线模式：依次点击两张便签连线（Esc 退出）', JSON.stringify(linkModeEnter));
+  await clickNoteCenter('long-1');
+  const linkMode = JSON.parse(await ev(`JSON.stringify({ linking: document.getElementById('workBoardCanvas').classList.contains('is-linking'), source: document.querySelector('#workNoteLayer .note[data-id="long-1"]').classList.contains('is-link-source'), pressed: document.getElementById('btnLinkMode').getAttribute('aria-pressed'), toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent })`));
+  check('连线模式下点第一张便签：高亮源便签并提示再点一张', linkMode.linking && linkMode.source && linkMode.pressed === 'true' && linkMode.toast === '请点击另一张便签完成连线（Esc 取消）', JSON.stringify(linkMode));
   const secondBody = JSON.parse(await ev(`(() => { const r = document.querySelector('#workNoteLayer .note[data-id="${secondId}"] .note-body').getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`));
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: secondBody.x, y: secondBody.y });
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: secondBody.x, y: secondBody.y, button: 'left', buttons: 1, clickCount: 1 });
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: secondBody.x, y: secondBody.y, button: 'left', buttons: 0, clickCount: 1 });
   await sleep(700);
-  const linked = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; const g = document.querySelectorAll('#workLinkLayer .work-link-group'); const hit = document.querySelector('#workLinkLayer .work-link-hit'); const vis = document.querySelector('#workLinkLayer .work-link'); return JSON.stringify({ links: raw.links, groups: g.length, d: vis && vis.getAttribute('d'), hitPointer: hit && getComputedStyle(hit).pointerEvents, hitRole: hit && hit.getAttribute('role'), hitTab: hit && hit.getAttribute('tabindex'), hitLabel: hit && hit.getAttribute('aria-label'), stroke: vis && getComputedStyle(vis).stroke, linking: document.getElementById('workBoardCanvas').classList.contains('is-linking'), sources: document.querySelectorAll('#workNoteLayer .note.is-link-source').length, toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent }); })()`));
-  check('点第二张便签完成连线：SVG 曲线连接两张便签顶部锚点并持久化 links', linked.links.length === 1 && linked.links[0].from === 'long-1' && linked.links[0].to === secondId && linked.groups === 1 && /^M .+ Q /.test(linked.d || '') && linked.hitPointer === 'stroke' && linked.hitRole === 'button' && linked.hitTab === '0' && /取消连线/.test(linked.hitLabel || '') && linked.stroke !== 'none' && linked.linking === false && linked.sources === 0 && linked.toast === '已把两张便签连在一起', JSON.stringify({ links: linked.links, groups: linked.groups, d: (linked.d || '').slice(0, 70), hitPointer: linked.hitPointer, toast: linked.toast }));
+  const linked = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; const g = document.querySelectorAll('#workLinkLayer .work-link-group'); const hit = document.querySelector('#workLinkLayer .work-link-hit'); const vis = document.querySelector('#workLinkLayer .work-link'); return JSON.stringify({ links: raw.links, groups: g.length, d: vis && vis.getAttribute('d'), hitPointer: hit && getComputedStyle(hit).pointerEvents, hitRole: hit && hit.getAttribute('role'), hitTab: hit && hit.getAttribute('tabindex'), hitLabel: hit && hit.getAttribute('aria-label'), stroke: vis && getComputedStyle(vis).stroke, linking: document.getElementById('workBoardCanvas').classList.contains('is-linking'), tool: document.getElementById('workBoardCanvas').dataset.tool, pressed: document.getElementById('btnLinkMode').getAttribute('aria-pressed'), sources: document.querySelectorAll('#workNoteLayer .note.is-link-source').length, toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent }); })()`));
+  check('连线模式下依次点第二张便签完成连线：SVG 曲线持久化 links，模式保持激活可继续连下一对', linked.links.length === 1 && linked.links[0].from === 'long-1' && linked.links[0].to === secondId && linked.groups === 1 && /^M .+ Q /.test(linked.d || '') && linked.hitPointer === 'stroke' && linked.hitRole === 'button' && linked.hitTab === '0' && /取消连线/.test(linked.hitLabel || '') && linked.stroke !== 'none' && linked.linking === true && linked.tool === 'link' && linked.pressed === 'true' && linked.sources === 0 && linked.toast === '已把两张便签连在一起', JSON.stringify({ links: linked.links, groups: linked.groups, d: (linked.d || '').slice(0, 70), hitPointer: linked.hitPointer, toast: linked.toast }));
+  await key('Escape');
+  await sleep(180);
+  const linkModeEscOff = JSON.parse(await ev(`JSON.stringify({ linking: document.getElementById('workBoardCanvas').classList.contains('is-linking'), pressed: document.getElementById('btnLinkMode').getAttribute('aria-pressed'), tool: document.getElementById('workBoardCanvas').dataset.tool, groups: document.querySelectorAll('#workLinkLayer .work-link-group').length })`));
+  check('Esc 退出连线模式且已有连线保留', !linkModeEscOff.linking && linkModeEscOff.pressed === 'false' && linkModeEscOff.tool === '' && linkModeEscOff.groups === 1, JSON.stringify(linkModeEscOff));
   const linkD0 = linked.d;
   const secondHead = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note[data-id="${secondId}"]'); const r = el.getBoundingClientRect(); const hr = el.querySelector('.note-head').getBoundingClientRect(); const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ left: r.left, top: r.top, headX: hr.left + hr.width / 2 - 60, headY: hr.top + hr.height / 2, x: raw.notes[1].x, y: raw.notes[1].y, sets: window.__localSets }); })()`));
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: secondHead.headX, y: secondHead.headY });
@@ -752,21 +786,25 @@ try {
   await sleep(600);
   const linkAfterDrag = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; const el = document.querySelector('#workNoteLayer .note[data-id="${secondId}"]'); const r = el.getBoundingClientRect(); return JSON.stringify({ d: document.querySelector('#workLinkLayer .work-link') && document.querySelector('#workLinkLayer .work-link').getAttribute('d'), groups: document.querySelectorAll('#workLinkLayer .work-link-group').length, links: raw.links.length, left: r.left, top: r.top, x: raw.notes[1].x, y: raw.notes[1].y, setsDelta: window.__localSets - ${secondHead.sets} }); })()`));
   check('拖动便签时连线实时跟随，松手后仍连接并保存新位置', linkDMid !== linkD0 && linkAfterDrag.d !== linkD0 && linkAfterDrag.groups === 1 && linkAfterDrag.links === 1 && Math.abs(linkAfterDrag.left - secondHead.left - 60) <= 2 && Math.abs(linkAfterDrag.top - secondHead.top - 45) <= 2 && linkAfterDrag.x !== secondHead.x && linkAfterDrag.setsDelta === 1, JSON.stringify({ d0: linkD0.slice(0, 50), dMid: (linkDMid || '').slice(0, 50), dAfter: (linkAfterDrag.d || '').slice(0, 50), left: linkAfterDrag.left, top: linkAfterDrag.top, setsDelta: linkAfterDrag.setsDelta }));
-  await ev(`document.querySelector('#workNoteLayer .note[data-id="long-1"] [data-action="link"]').click()`);
+  await ev(`document.getElementById('btnLinkMode').click()`);
   await sleep(200);
+  await clickNoteCenter('long-1');
   const secondBody2 = JSON.parse(await ev(`(() => { const r = document.querySelector('#workNoteLayer .note[data-id="${secondId}"] .note-body').getBoundingClientRect(); return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`));
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: secondBody2.x, y: secondBody2.y });
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: secondBody2.x, y: secondBody2.y, button: 'left', buttons: 1, clickCount: 1 });
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: secondBody2.x, y: secondBody2.y, button: 'left', buttons: 0, clickCount: 1 });
   await sleep(600);
-  const dupLink = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ links: raw.links.length, groups: document.querySelectorAll('#workLinkLayer .work-link-group').length, toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent, linking: document.getElementById('workBoardCanvas').classList.contains('is-linking') }); })()`));
-  check('重复连接同一对便签不会产生重复连线', dupLink.links === 1 && dupLink.groups === 1 && dupLink.linking === false && dupLink.toast === '这两张便签已经连在一起了', JSON.stringify(dupLink));
-  await ev(`document.querySelector('#workNoteLayer .note[data-id="long-1"] [data-action="link"]').click()`);
-  await sleep(150);
+  const dupLink = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ links: raw.links.length, groups: document.querySelectorAll('#workLinkLayer .work-link-group').length, toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent, linking: document.getElementById('workBoardCanvas').classList.contains('is-linking'), pressed: document.getElementById('btnLinkMode').getAttribute('aria-pressed'), sources: document.querySelectorAll('#workNoteLayer .note.is-link-source').length }); })()`));
+  check('重复连接同一对便签不会产生重复连线，连线模式仍可继续', dupLink.links === 1 && dupLink.groups === 1 && dupLink.linking === true && dupLink.pressed === 'true' && dupLink.sources === 0 && dupLink.toast === '这两张便签已经连在一起了', JSON.stringify(dupLink));
+  await key('Escape');
+  await sleep(180);
+  await ev(`document.getElementById('btnLinkMode').click()`);
+  await sleep(180);
+  await clickNoteCenter('long-1');
   await key('Escape');
   await sleep(200);
-  const escLink = JSON.parse(await ev(`JSON.stringify({ linking: document.getElementById('workBoardCanvas').classList.contains('is-linking'), sources: document.querySelectorAll('#workNoteLayer .note.is-link-source').length, groups: document.querySelectorAll('#workLinkLayer .work-link-group').length })`));
-  check('连线模式下按 Esc 取消，不影响已有连线', escLink.linking === false && escLink.sources === 0 && escLink.groups === 1, JSON.stringify(escLink));
+  const escLink = JSON.parse(await ev(`JSON.stringify({ linking: document.getElementById('workBoardCanvas').classList.contains('is-linking'), pressed: document.getElementById('btnLinkMode').getAttribute('aria-pressed'), tool: document.getElementById('workBoardCanvas').dataset.tool, sources: document.querySelectorAll('#workNoteLayer .note.is-link-source').length, groups: document.querySelectorAll('#workLinkLayer .work-link-group').length })`));
+  check('连线模式选完第一张后按 Esc 退出，源高亮清除且不影响已有连线', escLink.linking === false && escLink.pressed === 'false' && escLink.tool === '' && escLink.sources === 0 && escLink.groups === 1, JSON.stringify(escLink));
   await ev(`document.querySelector('#workLinkLayer .work-link-hit').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
   await sleep(600);
   const linkRemoved = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ links: raw.links.length, groups: document.querySelectorAll('#workLinkLayer .work-link-group').length, toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent, action: [...document.querySelectorAll('.toast-action')].pop() && [...document.querySelectorAll('.toast-action')].pop().textContent }); })()`));
@@ -853,9 +891,14 @@ try {
   const tapeDragDone = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; const el = document.querySelector('#workNoteLayer .note[data-id="${dblId}"]'); const r = el.getBoundingClientRect(); const pair = raw.links.find(l => (l.from === '${dblId}' && l.to === '${secondId}') || (l.from === '${secondId}' && l.to === '${dblId}')); return JSON.stringify({ links: raw.links.length, groups: document.querySelectorAll('#workLinkLayer .work-link-group').length, pair: pair || null, toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent, left: r.left, top: r.top, draftGone: !document.querySelector('#workLinkLayer .work-link-draft') }); })()`));
   check('未固定的便签从顶部胶带也能拖线连接（不移动便签、与图钉共用锚点热区）', tapeDragStart.pinned === false && tapeDragStart.anchorCursor === 'crosshair' && tapeDragMid.draft && tapeDragMid.targetHighlight && !tapeDragMid.draggingNote && tapeDragDone.links === tapeDragStart.links + 1 && tapeDragDone.groups === tapeDragDone.links && !!tapeDragDone.pair && tapeDragDone.toast === '已把两张便签连在一起' && Math.abs(tapeDragDone.left - tapeDragStart.left) <= 1 && Math.abs(tapeDragDone.top - tapeDragStart.top) <= 1 && tapeDragDone.draftGone, JSON.stringify({ tapeDragStart, tapeDragMid, tapeDragDone }));
 
-  /* 从固定便签的红色图钉（顶部）拖出连线到另一张便签 */
-  await ev(`document.querySelector('#workNoteLayer .note[data-id="${dblId}"] [data-action="pin"]').click()`);
-  await sleep(500);
+  /* 用右下角图钉模式固定 dblId，退出模式后再测试顶部红色图钉直接拖线 */
+  await ev(`document.getElementById('btnPinMode').click()`);
+  await sleep(180);
+  await clickNoteCenter(dblId);
+  const dblPinned = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note[data-id="${dblId}"]'); const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ pinned: raw.notes.find(x => x.id === '${dblId}').pinned, pinDisplay: getComputedStyle(el.querySelector('.note-pin')).display, tapeDisplay: getComputedStyle(el.querySelector('.note-tape')).display, pressed: document.getElementById('btnPinMode').getAttribute('aria-pressed') }); })()`));
+  check('用右下角图钉模式点击便签即可固定并保持模式激活', dblPinned.pinned === true && dblPinned.pinDisplay === 'block' && dblPinned.tapeDisplay === 'none' && dblPinned.pressed === 'true', JSON.stringify(dblPinned));
+  await key('Escape');
+  await sleep(180);
   const pinDragStart = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note[data-id="${dblId}"]'); const ar = el.querySelector('.note-anchor').getBoundingClientRect(); const target = document.querySelector('#workNoteLayer .note[data-id="long-1"] .note-body').getBoundingClientRect(); const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ startX: ar.left + ar.width / 2, startY: ar.top + ar.height / 2, targetX: target.left + target.width / 2, targetY: target.top + target.height / 2, pinned: raw.notes.find(x => x.id === '${dblId}').pinned, links: raw.links.length }); })()`));
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: pinDragStart.startX, y: pinDragStart.startY });
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: pinDragStart.startX, y: pinDragStart.startY, button: 'left', buttons: 1, clickCount: 1 });
