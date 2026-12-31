@@ -1044,6 +1044,17 @@ body.modal-open { overflow: hidden; }
   user-select: none;
 }
 .note-head:active { cursor: grabbing; }
+.note-anchor {
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  width: 64px;
+  height: 28px;
+  transform: translateX(-50%);
+  cursor: crosshair;
+  touch-action: none;
+  z-index: 3;   /* 位于胶带 / 图钉之上，低于右侧操作栏按钮 */
+}
 .note-tape {
   position: absolute;
   top: -7px;
@@ -1088,7 +1099,8 @@ body.modal-open { overflow: hidden; }
 }
 .note.is-pinned .note-tape { display: none; }
 .note.is-pinned .note-pin { display: block; }
-.note.is-pinned .note-head { cursor: crosshair; }
+.note.is-pinned .note-head { cursor: default; }
+.note.is-pinned .note-head:active { cursor: default; }
 .note.has-custom-size .note-body { max-height: none; min-height: 0; }
 .note.is-resizing { z-index: 999 !important; }
 .note-resize {
@@ -1115,6 +1127,7 @@ body.modal-open { overflow: hidden; }
   position: absolute;
   top: 4px;
   right: 5px;
+  z-index: 4;
   display: flex;
   align-items: center;
   gap: 1px;

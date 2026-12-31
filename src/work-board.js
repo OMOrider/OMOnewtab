@@ -372,6 +372,17 @@ export function createWorkBoard(deps) {
     pin.setAttribute('aria-hidden', 'true');
     head.appendChild(pin);
 
+    /* 顶部居中锚点：胶带与图钉共用同一块拖拽拉线热区；图钉只负责固定位置 */
+    const anchor = document.createElement('span');
+    anchor.className = 'note-anchor';
+    anchor.setAttribute('aria-hidden', 'true');
+    anchor.title = '按住胶带 / 图钉拖出连线（拖到另一张便签连接，拖到空白处新建）';
+    anchor.addEventListener('pointerdown', e => {
+      e.stopPropagation();
+      startLinkDrag(e, note, el);
+    });
+    head.appendChild(anchor);
+
     const actions = document.createElement('div');
     actions.className = 'note-actions';
     actions.appendChild(noteActionButton('link', '连接到另一张便签（Esc 取消）', ICONS.link, () => startLinkMode(note.id)));
@@ -710,7 +721,7 @@ export function createWorkBoard(deps) {
     if (e.target && e.target.closest && e.target.closest('button')) return;
     if (linkFromId) return;
     if (drag || resize || linkDrag || !mask.classList.contains('hidden') || readOnly || loadFailed) return;
-    if (note.pinned) { startLinkDrag(e, note, el); return; }
+    if (note.pinned) return;   // 图钉只固定位置；顶部胶带 / 图钉均可通过 .note-anchor 拉线
     const rect = canvas.getBoundingClientRect();
     const w = el.offsetWidth || 240;
     const h = el.offsetHeight || 140;
