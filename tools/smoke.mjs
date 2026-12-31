@@ -406,6 +406,11 @@ check('首页工具区保持单列居中，且已去掉「工作工具」表头'
   && !/\.page-home #workTools\s*\{[^}]*(max-width:\s*600px|width:\s*100%)/.test(css)
   && /\.tool-item\s*\{[^}]*text-align:\s*left/.test(css)
   && !/\.page-home (?:#workTools|\.tool-list)[^{]*\{[^}]*display:\s*grid/.test(css));
+check('首页纵向节奏：时间组紧凑、搜索独立、工具行更轻',
+  /\.page-home\s*\{[^}]*--work-top-pad:\s*clamp\(24px,\s*8vh,\s*104px\)/.test(css)
+  && /\.date\s*\{[^}]*margin-top:\s*clamp\(4px,\s*0\.6vh,\s*8px\)/.test(css)
+  && /\.search-anchor\s*\{[^}]*margin:\s*clamp\(12px,\s*3vh,\s*28px\) 0 clamp\(12px,\s*3\.4vh,\s*32px\)/.test(css)
+  && /\.tool-item\s*\{[^}]*padding:\s*6px 12px/.test(css));
 const uiFontBlock = (css.match(/\/\* ===== 字体分工[\s\S]*?\n\}/) || [''])[0];
 const optionsCss = fs.readFileSync(new URL('../options.css', import.meta.url), 'utf8');
 check('字体分工：固定 UI 使用内置 Sarasa UI SC 子集，读取的数据保持系统字体',

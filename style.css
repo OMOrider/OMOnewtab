@@ -71,7 +71,7 @@ body {
 
 .date {
   font-family: var(--font-ui);
-  margin-top: clamp(4px, 1vh, 10px);
+  margin-top: clamp(4px, 0.6vh, 8px);   /* 日期贴近时钟：时间组更紧凑 */
   font-size: 16px;
   color: var(--text-sub);
 }
@@ -80,7 +80,7 @@ body {
   position: relative;
   width: 100%;
   max-width: 600px;
-  margin: clamp(12px, 2.4vh, 22px) auto clamp(12px, 2.6vh, 24px);
+  margin: 0 auto;
 }
 
 .search {
@@ -836,7 +836,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 .page-home {
   /* 首页上下留白：顶部比原先收紧（元素整体上移），底部保持原样；
      两者用变量共用，保证 .col-main 的限高与 .page-inner 的内边距始终一致 */
-  --work-top-pad: clamp(24px, 7vh, 104px);
+  --work-top-pad: clamp(24px, 8vh, 104px);
   --work-bottom-pad: clamp(56px, 8vh, 88px);
 }
 .page-home .page-inner {
@@ -968,10 +968,11 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 
 /* 搜索框锚点：工作页顶部的等高占位（搜索框只属于工作页，私人页没有） */
 .search-anchor {
-  height: clamp(60px, 11vh, 98px);
   display: flex;
   align-items: center;
   justify-content: center;
+  /* 搜索独立成区：上下留白由锚点控制（上方接时间组、下方接工具区） */
+  margin: clamp(12px, 3vh, 28px) 0 clamp(12px, 3.4vh, 32px);
 }
 
 .search-anchor .search-wrap { margin: 0; }
@@ -1131,7 +1132,7 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 8px 12px;
+  padding: 6px 12px;   /* 行距略收紧（40px 图标 + 上下 6px），工具列表更轻 */
   border-radius: 8px;
   text-decoration: none;
   text-align: left;   /* 继承 .tool-block 的居中文字会随 flex:1 的名称被推到中间：工具名固定左对齐 */

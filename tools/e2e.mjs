@@ -348,6 +348,23 @@ try {
   check('首页工具保持单列并居中：列表与搜索框中轴对齐（列表 ≤420px，不再左对齐 600px）', homeLayout.wrap.width === 600 && homeLayout.list.width > 0 && homeLayout.list.width <= 421 && Math.abs(homeLayout.list.cx - homeLayout.viewportCenter) <= 1 && Math.abs(homeLayout.wrap.cx - homeLayout.viewportCenter) <= 1 && homeLayout.list.left > homeLayout.wrap.left + 80, JSON.stringify({ wrap: homeLayout.wrap, list: homeLayout.list, viewportCenter: homeLayout.viewportCenter }));
   check('首页轻质感生效：背景含径向高光、搜索框有静态微阴影', /radial-gradient/.test(homeLayout.bodyBg) && /0px 4px 16px/.test(homeLayout.searchFocusShadow), JSON.stringify({ bodyBg: homeLayout.bodyBg.slice(0, 90), shadow: homeLayout.searchFocusShadow }));
   check('搜索不再有多引擎标签 / 空态标记，初始清空按钮隐藏', !homeLayout.hasBadge && !homeLayout.hasIsEmpty && homeLayout.clearHidden, JSON.stringify({ hasBadge: homeLayout.hasBadge, hasIsEmpty: homeLayout.hasIsEmpty, clearHidden: homeLayout.clearHidden }));
+  const homeRhythm = JSON.parse(await ev(`JSON.stringify((() => {
+    const cs = s => getComputedStyle(document.querySelector(s));
+    const r = s => document.querySelector(s).getBoundingClientRect();
+    const item = r('#workTools .tool-item');
+    const itemCss = cs('#workTools .tool-item');
+    return {
+      topPad: Math.round(r('#pageHome .page-inner').top + parseFloat(cs('#pageHome .page-inner').paddingTop)),
+      dateMargin: parseFloat(cs('.date').marginTop),
+      searchMarginTop: parseFloat(cs('.search-anchor').marginTop),
+      searchMarginBottom: parseFloat(cs('.search-anchor').marginBottom),
+      searchToList: Math.round(r('#workTools').top - r('#searchWrap').bottom),
+      itemPadding: parseFloat(itemCss.paddingTop),
+      itemHeight: Math.round(item.height),
+      vh: window.innerHeight
+    };
+  })())`));
+  check('首页纵向节奏：时间组最紧凑、搜索与工具区间距更大、工具行高 52px / 矮屏 44px', homeRhythm.topPad >= 60 && homeRhythm.topPad <= 68 && homeRhythm.dateMargin >= 4 && homeRhythm.dateMargin <= 6 && homeRhythm.searchMarginTop >= 22 && homeRhythm.searchMarginTop <= 26 && homeRhythm.searchMarginBottom >= 26 && homeRhythm.searchMarginBottom <= 30 && homeRhythm.dateMargin < homeRhythm.searchMarginTop && homeRhythm.searchMarginTop < homeRhythm.searchMarginBottom && homeRhythm.searchToList >= 26 && homeRhythm.searchToList <= 30 && (homeRhythm.vh <= 820 ? homeRhythm.itemPadding === 5 && homeRhythm.itemHeight === 44 : homeRhythm.itemPadding === 6 && homeRhythm.itemHeight === 52), JSON.stringify(homeRhythm));
   await ev(`(() => { const i = document.getElementById('search'); i.value = 'react'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await sleep(200);
   const clearTyping = JSON.parse(await ev(`JSON.stringify({ clearHidden: document.getElementById('searchClear').classList.contains('hidden'), panelOpen: !document.getElementById('searchPanel').classList.contains('hidden') })`));
