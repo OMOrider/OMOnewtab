@@ -969,8 +969,6 @@ body.modal-open { overflow: hidden; }
 .work-link-group:hover .work-link,
 .work-link-group:focus-within .work-link { stroke: var(--primary); stroke-width: 2.2; }
 .work-link-draft { stroke: var(--primary); stroke-dasharray: 5 4; opacity: 0.85; pointer-events: none; }
-.work-board-canvas.is-linking .note,
-.work-board-canvas.is-linking .note-head { cursor: crosshair; }
 .work-board-canvas.is-pinning .note,
 .work-board-canvas.is-pinning .note-head { cursor: pointer; }
 .work-board-canvas.is-pinning .note:hover .note-inner {
@@ -980,15 +978,7 @@ body.modal-open { overflow: hidden; }
 .work-board-canvas.is-pinning .note.is-pinned:hover .note-inner {
   outline: 2px solid #c0392b;
 }
-.work-board-canvas.is-linking .note:not(.is-link-source):not(.is-link-target):hover .note-inner {
-  outline: 2px dashed rgba(24, 95, 165, 0.55);
-  outline-offset: 4px;
-}
 .work-board-canvas.is-link-dragging .note { cursor: crosshair; }
-.note.is-link-source .note-inner {
-  outline: 2px dashed var(--primary);
-  outline-offset: 4px;
-}
 .note.is-link-target .note-inner {
   outline: 2px solid var(--primary);
   outline-offset: 4px;

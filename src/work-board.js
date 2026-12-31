@@ -31,7 +31,6 @@ export function createWorkBoard(deps) {
   const countEl = $('workNoteCount');
   const addBtn = $('btnAddWorkNote');
   const pinModeBtn = $('btnPinMode');
-  const linkModeBtn = $('btnLinkMode');
   const exportBtn = $('btnExportWorkNotes');
   const importBtn = $('btnImportWorkNotes');
   const importInput = $('workImportFile');
@@ -56,9 +55,8 @@ export function createWorkBoard(deps) {
   let opener = null;
   let pendingFocusId = null;
   let drag = null;
-  /** @type {'pin' | 'link' | null} */
+  /** @type {'pin' | null} */
   let activeTool = null;
-  let linkFromId = null;
   let linkDrag = null;
   let resize = null;
   /** @type {{ x: number, y: number } | null} */
@@ -98,7 +96,6 @@ export function createWorkBoard(deps) {
     const blocked = !loaded || loadFailed || readOnly;
     addBtn.disabled = blocked;
     pinModeBtn.disabled = blocked;
-    linkModeBtn.disabled = blocked;
     importBtn.disabled = blocked;
     exportBtn.disabled = blocked || state.notes.length === 0;
     exportBtn.title = (blocked || state.notes.length === 0) ? '还没有便签可导出' : '导出便签 JSON（内容与位置）';
@@ -276,19 +273,11 @@ export function createWorkBoard(deps) {
   }
 
   function updateModeUi() {
-    if (linkFromId && !state.notes.some(n => n.id === linkFromId)) linkFromId = null;
-    const linking = activeTool === 'link';
     const pinning = activeTool === 'pin';
-    canvas.classList.toggle('is-linking', linking);
     canvas.classList.toggle('is-pinning', pinning);
     canvas.dataset.tool = activeTool || '';
-    for (const el of noteLayer.children) {
-      el.classList.toggle('is-link-source', linking && el.dataset.id === linkFromId);
-    }
     pinModeBtn.classList.toggle('is-active', pinning);
     pinModeBtn.setAttribute('aria-pressed', pinning ? 'true' : 'false');
-    linkModeBtn.classList.toggle('is-active', linking);
-    linkModeBtn.setAttribute('aria-pressed', linking ? 'true' : 'false');
   }
 
   /* 连线画在便签层下方的独立 SVG 层：锚点是纸张顶部居中的胶带/图钉位置 */
@@ -362,7 +351,7 @@ export function createWorkBoard(deps) {
 
   function createNoteEl(note) {
     const el = /** @type {any} */ (document.createElement('article'));
-    el.className = 'note' + (note.pinned ? ' is-pinned' : '') + (activeTool === 'link' && linkFromId === note.id ? ' is-link-source' : '');
+    el.className = 'note' + (note.pinned ? ' is-pinned' : '');
     el.dataset.id = note.id;
     el.tabIndex = 0;
     el.setAttribute('role', 'group');
@@ -430,27 +419,12 @@ export function createWorkBoard(deps) {
     el.addEventListener('focusin', () => onNoteFocus(note, el));
     el.addEventListener('keydown', e => onNoteKeydown(e, note, el));
     el.addEventListener('click', e => {
-      if (!activeTool) return;
+      if (activeTool !== 'pin') return;
       const target = /** @type {Element} */ (e.target);
       if (target && typeof target.closest === 'function' && target.closest('button')) return;
       e.preventDefault();
       e.stopPropagation();
-      if (activeTool === 'pin') {
-        togglePin(note.id);
-        return;
-      }
-      if (linkFromId === note.id) {
-        cancelToolMode();
-        toast('已取消连线');
-        return;
-      }
-      if (!linkFromId) {
-        linkFromId = note.id;
-        updateModeUi();
-        toast('请点击另一张便签完成连线（Esc 取消）', { duration: 2600 });
-        return;
-      }
-      completeLink(linkFromId, note.id);
+      togglePin(note.id);
     });
     return el;
   }
@@ -504,7 +478,7 @@ export function createWorkBoard(deps) {
   /* ===== 从图钉拉线：按住固定便签的顶部拖出连线；拖到另一张便签上即连接，拖到空白处松开新建便签并自动连好 ===== */
   function startLinkDrag(e, note, el) {
     if (e.button !== undefined && e.button !== 0) return;
-    if (activeTool || linkFromId || drag || resize || linkDrag || !mask.classList.contains('hidden') || readOnly || loadFailed) return;
+    if (activeTool || drag || resize || linkDrag || !mask.classList.contains('hidden') || readOnly || loadFailed) return;
     const head = /** @type {any} */ (e.currentTarget);
     linkDrag = {
       note, el, head, pointerId: e.pointerId,
@@ -607,7 +581,7 @@ export function createWorkBoard(deps) {
   /* ===== 拖右下角调整大小（最小 200×140，最大 560×520 且不超出画布） ===== */
   function startResize(e, note, el, handle) {
     if (e.button !== undefined && e.button !== 0) return;
-    if (readOnly || loadFailed || activeTool || !mask.classList.contains('hidden') || linkFromId || drag || linkDrag || resize) return;
+    if (readOnly || loadFailed || activeTool || !mask.classList.contains('hidden') || drag || linkDrag || resize) return;
     e.stopPropagation();
     e.preventDefault();
     const inner = /** @type {HTMLElement} */ (el.querySelector('.note-inner'));
@@ -741,7 +715,6 @@ export function createWorkBoard(deps) {
     if (e.button !== undefined && e.button !== 0) return;
     if (e.target && e.target.closest && e.target.closest('button')) return;
     if (activeTool) return;
-    if (linkFromId) return;
     if (drag || resize || linkDrag || !mask.classList.contains('hidden') || readOnly || loadFailed) return;
     if (note.pinned) return;   // 图钉只固定位置；顶部胶带 / 图钉均可通过 .note-anchor 拉线
     const rect = canvas.getBoundingClientRect();
@@ -1070,38 +1043,28 @@ export function createWorkBoard(deps) {
     }
   }
 
-  /* ===== 工具模式：右下角图钉 / 连线按钮进入模式，再点击便签操作；Esc / 点空白 / 再点按钮退出 ===== */
+  /* ===== 图钉模式：右下角图钉按钮进入模式，再点击便签固定/拔下；Esc / 点空白 / 再点按钮退出 ===== */
   function cancelToolMode() {
-    if (!activeTool && !linkFromId) return;
+    if (!activeTool) return;
     activeTool = null;
-    linkFromId = null;
     updateModeUi();
   }
 
-  function toggleToolMode(tool) {
+  function togglePinMode() {
     if (readOnly || loadFailed) {
       toast(readOnly ? '当前数据版本较新，便签为只读' : '读取便签失败，请先重试', { type: 'error' });
       return;
     }
-    activeTool = activeTool === tool ? null : tool;
-    linkFromId = null;
+    activeTool = activeTool === 'pin' ? null : 'pin';
     updateModeUi();
     if (activeTool === 'pin') toast('图钉模式：点击便签固定或拔下图钉（Esc 退出）', { duration: 2800 });
-    else if (activeTool === 'link') toast('连线模式：依次点击两张便签连线（Esc 退出）', { duration: 2800 });
-  }
-
-  function cancelLinkMode() {
-    cancelToolMode();
   }
 
   async function completeLink(fromId, toId) {
     if (fromId === toId) {
-      cancelToolMode();
       toast('已取消连线');
       return;
     }
-    linkFromId = null;
-    updateModeUi();
     pendingFocusId = toId;
     const res = await applyOp(working => {
       if (!working.notes.some(n => n.id === fromId) || !working.notes.some(n => n.id === toId)) return { ok: false, reason: 'missing' };
@@ -1199,7 +1162,6 @@ export function createWorkBoard(deps) {
       toast('删除失败：' + errorText(res), { type: 'error' });
       return;
     }
-    if (linkFromId === id) { linkFromId = null; updateModeUi(); }
     try { addBtn.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
     toast('已删除便签', {
       actionLabel: '撤销',
@@ -1428,8 +1390,7 @@ export function createWorkBoard(deps) {
       draftLinkFrom = null;
       openEditor(null, addBtn);
     });
-    pinModeBtn.addEventListener('click', () => { toggleToolMode('pin'); });
-    linkModeBtn.addEventListener('click', () => { toggleToolMode('link'); });
+    pinModeBtn.addEventListener('click', () => { togglePinMode(); });
     exportBtn.addEventListener('click', () => { exportToFile(); });
     importBtn.addEventListener('click', () => {
       if (!loaded || loadFailed || readOnly) return;
@@ -1447,7 +1408,7 @@ export function createWorkBoard(deps) {
       cancelToolMode();
     });
     canvas.addEventListener('dblclick', e => {
-      if (readOnly || loadFailed || !mask.classList.contains('hidden') || activeTool || linkFromId || drag || resize || linkDrag) return;
+      if (readOnly || loadFailed || !mask.classList.contains('hidden') || activeTool || drag || resize || linkDrag) return;
       const target = /** @type {Element} */ (e.target);
       if (target && typeof target.closest === 'function' && (target.closest('.note') || target.closest('button'))) return;
       draftPos = draftPosAt(e.clientX, e.clientY, 24);
@@ -1503,8 +1464,6 @@ export function createWorkBoard(deps) {
     closeEditor,
     isDragging: () => Boolean(drag),
     cancelDrag: () => endDrag(true),
-    isLinking: () => activeTool === 'link',
-    cancelLinkMode,
     isLinkDragging: () => Boolean(linkDrag),
     cancelLinkDrag: () => finishLinkDrag(true),
     isResizing: () => Boolean(resize),
