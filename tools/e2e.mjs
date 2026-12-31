@@ -543,7 +543,7 @@ try {
   await sleep(150);
   const emptyErr = JSON.parse(await ev(`JSON.stringify({ error: document.getElementById('workNoteError').textContent, shown: !document.getElementById('workNoteError').classList.contains('hidden'), open: !document.getElementById('workNoteMask').classList.contains('hidden'), sets: window.__localSets })`));
   check('空便签不写入存储且弹窗保留', emptyErr.error.includes('不能为空') && emptyErr.shown && emptyErr.open && emptyErr.sets === 0, JSON.stringify(emptyErr));
-  const noteText = 'CAD 快捷键\nL 直线 · C 圆 · TR 修剪\n<img src=x onerror="window.__xss=1">';
+  const noteText = 'CAD 快捷键\nL 直线 · C 圆 · TR 修剪\nESC 取消 · 空格 重复上一命令\nM 移动 · CO 复制 · RO 旋转\nTR 修剪 · EX 延伸 · O 偏移\n<img src=x onerror="window.__xss=1">';
   await ev(`(() => { const t = document.getElementById('workNoteText'); t.value = ${JSON.stringify(noteText)}; t.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#workNoteMask input[name="noteColor"][value="lilac"]').checked = true; })()`);
   const setsBeforeSave = await ev(`window.__localSets`);
   await ev(`document.getElementById('btnWorkNoteSave').click()`);
@@ -594,6 +594,7 @@ try {
   await sleep(600);
   const edited = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note'); const r = el.getBoundingClientRect(); const raw = JSON.parse(localStorage.getItem('omo_stub_local')).omo_work_board; return JSON.stringify({ text: el.querySelector('.note-body').textContent, left: Math.round(r.left * 100) / 100, top: Math.round(r.top * 100) / 100, height: r.height, x: raw.notes[0].x, y: raw.notes[0].y, focusedNote: document.activeElement && document.activeElement.classList.contains('note'), modalClosed: document.getElementById('workNoteMask').classList.contains('hidden') }); })()`));
   check('保存编辑后内容更新、弹窗关闭且便签像素位置不变（高度变化不跳位）', edited.text === '改短后的便签' && edited.modalClosed && edited.focusedNote && Math.abs(edited.left - beforeEdit.left) <= 1 && Math.abs(edited.top - beforeEdit.top) <= 1 && edited.height < beforeEdit.height - 10, JSON.stringify({ beforeEdit, edited }));
+  check('内容改短后仍保持最小尺寸（高度不低于 140px）', edited.height >= 140 && edited.height <= 144, JSON.stringify({ height: edited.height }));
 
   /* 键盘方向键移动：Shift+→ 移动 32px，停止后防抖保存 */
   const kbBefore = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note'); const r = el.getBoundingClientRect(); return JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top), sets: window.__localSets }); })()`));

@@ -920,6 +920,7 @@ body.modal-open { overflow: hidden; }
   left: 0;
   top: 0;
   width: min(240px, calc(100vw - 80px));
+  min-width: min(200px, calc(100vw - 48px));   /* 最小尺寸：极窄屏也不低于 200px（正常屏宽 240px） */
   z-index: var(--z, 1);
   pointer-events: auto;
   will-change: transform;
@@ -928,6 +929,9 @@ body.modal-open { overflow: hidden; }
 }
 .note-inner {
   position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 140px;   /* 最小尺寸：内容再少也保持一张便签的高度，不缩成细条 */
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0) 42%),
     var(--paper, #e6f0fb);
@@ -1015,6 +1019,8 @@ body.modal-open { overflow: hidden; }
 .note-action[data-action="delete"]:hover { color: var(--danger); }
 .note-action:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; background: rgba(255, 255, 255, 0.55); }
 .note-body {
+  flex: 1 1 auto;
+  min-height: 110px;   /* 头高 30 + 正文最小 110 = 140 */
   padding: 0 16px 14px;
   font-family: var(--font-system);   /* 便签内容属于读取数据：系统字体 */
   font-size: 13.5px;
