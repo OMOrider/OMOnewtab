@@ -651,8 +651,10 @@ check('工具列表滚到头不翻页', /scrollable\.closest\('#workTools'\)/.te
 check('收藏页与私人页没有搜索框占位', !/id="anchorFavs"|id="anchorPrivate"/.test(html));
 check('工作页仍有搜索框', /id="searchWrap"/.test(html));
 check('代码不再搬运搜索框', !/syncSearchAnchor|syncSearchToCurrentPage/.test(code));
-check('收藏页标题栏顶对齐（12px 上内边距）',
-  /\.page-favs \.list-head\s*\{[^}]*padding-top:\s*12px/.test(css));
+check('收藏页左右两栏表头同高同基线上缘对齐（52px 高、同下分隔线）',
+  /\.ft-head\s*\{[^}]*height:\s*52px[\s\S]*?border-bottom:\s*1px solid/.test(css)
+  && /\.page-favs \.favs-main \.list-head\s*\{[^}]*height:\s*52px[\s\S]*?border-bottom:\s*1px solid/.test(css)
+  && /\.page-favs \.favs-main \.list-title\s*\{[^}]*font-family:\s*var\(--font-ui\)/.test(css));
 const homeHtml = html.slice(html.indexOf('id="pageHome"'), html.indexOf('id="pageWork"'));
 check('首页工具区保持单列居中，且已去掉「工作工具」表头',
   !/class="tool-head"|工作工具/.test(homeHtml)

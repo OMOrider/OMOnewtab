@@ -1524,7 +1524,11 @@ body.modal-open { overflow: hidden; }
 }
 .ft-head {
   flex-shrink: 0;
-  padding: 14px 16px 10px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  border-bottom: 1px solid rgba(24, 95, 165, 0.08);
   font-family: var(--font-ui);
   font-size: 13px;
   font-weight: 600;
@@ -1536,7 +1540,7 @@ body.modal-open { overflow: hidden; }
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
-  padding: 0 8px 12px;
+  padding: 12px 8px;
 }
 #folderTree::-webkit-scrollbar { display: none; }
 .ft-row {
@@ -1600,16 +1604,20 @@ body.modal-open { overflow: hidden; }
   min-height: 0;
   display: flex;
   flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.62);
+  overflow: hidden;
 }
-.page-favs .list-head { flex-shrink: 0; }
 .page-favs .bm-list {
   flex: 1 1 auto;
   min-height: 0;
   max-height: none;
   overflow-y: auto;
   scrollbar-width: none;
-  padding-right: 2px;
+  padding: 12px 14px;
 }
+.page-favs .favs-main #emptyHint { padding: 16px 14px; }
 
 /* 私人页（第四页）：表 / 里模式切换，一次只显示一个文件夹（收藏夹已移到收藏页） */
 .page-private { align-items: flex-start; }
@@ -1772,12 +1780,17 @@ body.modal-open { overflow: hidden; }
 
 .search-anchor .search-wrap { margin: 0; }
 
-/* 收藏页：收藏夹标题栏与侧栏表头沿用同一套盒模型（12px 上内边距、顶对齐） */
-.page-favs .list-head {
-  align-items: flex-start;
-  margin-top: 0;
-  padding-top: 12px;
+/* 收藏页：左右两栏表头（文件夹 / 收藏夹标题）使用同一套盒模型：同高 52px、同基线、同下分隔线，保证上缘对齐 */
+.page-favs .favs-main .list-head {
+  flex-shrink: 0;
+  align-items: center;
+  height: 52px;
+  min-height: 52px;
+  margin: 0;
+  padding: 0 16px;
+  border-bottom: 1px solid rgba(24, 95, 165, 0.08);
 }
+.page-favs .favs-main .list-title { font-family: var(--font-ui); }
 
 /* 多选模式：复选框（默认隐藏，进入多选后显示） */
 .bm-check {
