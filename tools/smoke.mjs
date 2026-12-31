@@ -100,7 +100,7 @@ const document = {
     if (!byId.has(id)) {
       const e = new FakeEl();
       e.id = id;
-      if (id === 'modalMask' || id === 'settingsMask' || id === 'ctxMenu' || id === 'searchPanel') e.classList.add('hidden');   // 与 newtab.html 初始状态一致
+      if (id === 'modalMask' || id === 'settingsMask' || id === 'workNoteMask' || id === 'ctxMenu' || id === 'searchPanel') e.classList.add('hidden');   // 与 newtab.html 初始状态一致
       byId.set(id, e);
     }
     return byId.get(id);
@@ -134,6 +134,9 @@ let timerSeq = 0;
 const bookmarkCalls = { create: [], move: [], update: [], remove: [], removeTree: [] };
 const storage = new Map();          // 可控 localStorage，用于验证展开状态持久化
 const syncValues = {};              // chrome.storage.sync 的假数据
+const localValues = {};             // chrome.storage.local 的假数据（工作页便签）
+let localGetError = false;
+let localSetError = false;
 const storageChangeListeners = [];
 const windowListeners = {};   // 记录 window 上注册的监听，供窄屏滚轮回归测试触发
 let scrollToCalls = 0;
@@ -163,6 +166,22 @@ const chrome = {
     sync: {
       get: (defaults) => Promise.resolve(Object.assign({}, defaults, syncValues)),
       set: (obj) => { Object.assign(syncValues, obj); return Promise.resolve(); }
+    },
+    local: {
+      get: (keys) => {
+        if (localGetError) return Promise.reject(new Error('local get failed'));
+        if (typeof keys === 'string') return Promise.resolve(localValues[keys] === undefined ? {} : { [keys]: localValues[keys] });
+        const out = {};
+        if (Array.isArray(keys)) keys.forEach(k => { if (localValues[k] !== undefined) out[k] = localValues[k]; });
+        else if (keys && typeof keys === 'object') Object.assign(out, keys, localValues);
+        else Object.assign(out, localValues);
+        return Promise.resolve(out);
+      },
+      set: (obj) => {
+        if (localSetError) return Promise.reject(new Error('local set failed'));
+        Object.assign(localValues, JSON.parse(JSON.stringify(obj)));
+        return Promise.resolve();
+      }
     },
     onChanged: { addListener: (fn) => storageChangeListeners.push(fn) }
   },
@@ -195,6 +214,7 @@ const browserGlobals = {
 Object.assign(globalThis, browserGlobals);
 
 const pageModule = await import(new URL('../newtab.js', import.meta.url).href);
+const wbModel = await import(new URL('../src/work-board-model.js', import.meta.url).href);
 
 const tick = () => new Promise(r => setImmediate(r));
 await tick();
@@ -225,9 +245,64 @@ check('首页 / 工作页 / 收藏页 / 私人页四节依次排列',
   check('设置齿轮在四个页面之外：每一页共用同一个固定入口',
     gearIdx > navIdx && gearIdx < html.indexOf('id="ctxMenu"'));
 }
-check('工作页（第二页）是占位样式居中且不溢出',
-  /\.page-work \.page-inner\s*\{[^}]*min-height:\s*100vh[^}]*justify-content:\s*center/.test(css)
-  && /<section id="pageWork"[\s\S]*?工作页[\s\S]*?内容待添加[\s\S]*?<\/section>/.test(html));
+check('工作页（第二页）是便签洞洞板：入口、空态、编辑弹窗与冷色纸张样式',
+  !/内容待添加/.test(html)
+  && /<section id="pageWork"[\s\S]*?class="work-board"[\s\S]*?id="workBoardCanvas"[\s\S]*?id="btnAddWorkNote"/.test(html)
+  && /id="btnWorkBoardRetry"/.test(html)
+  && /<div id="workNoteMask"[^>]*class="modal-mask hidden"/.test(html)
+  && /id="workNoteMask"[\s\S]*?role="dialog"[\s\S]*?id="workNoteText"[\s\S]*?type="radio" name="noteColor" value="blue"[\s\S]*?id="btnWorkNoteSave"[^>]*>贴上去</.test(html)
+  && /\.work-board\s*\{[^}]*radial-gradient\(circle at 1px 1px[^}]*24px 24px/.test(css)
+  && /\.note-head\s*\{[^}]*touch-action:\s*none/.test(css)
+  && /\.note-body\s*\{[^}]*font-family:\s*var\(--font-system\)/.test(css)
+  && /#workNoteText\s*\{[^}]*font-family:\s*var\(--font-system\)/.test(css)
+  && /\.work-title, \.work-sub, \.work-count, \.work-tip/.test(css)
+  && /\.work-board-empty/.test(css)
+  && /@media \(max-width: 880px\)[\s\S]*?\.page-work \.page-inner\s*\{[^}]*height:\s*auto/.test(css));
+check('工作页便签只写入 chrome.storage.local，不新增权限也不走 sync',
+  /WORK_BOARD_STORAGE_KEY = 'omo_work_board'/.test(code)
+  && /chrome\.storage\.local\.get/.test(read('../src/work-board.js'))
+  && /chrome\.storage\.local\.set/.test(read('../src/work-board.js'))
+  && !/chrome\.storage\.sync/.test(read('../src/work-board.js'))
+  && /"storage"/.test(JSON.stringify(manifest.permissions)));
+{
+  const m = wbModel;
+  const e = m.emptyWorkBoard();
+  check('便签模型：默认空板与版本 1', e.version === 1 && e.nextZ === 1 && Array.isArray(e.notes) && e.notes.length === 0);
+  const bad = m.normalizeWorkBoard('not-an-object');
+  check('便签模型：非法根数据不抛异常且尽量 salvage', bad.readOnly === false && bad.board.notes.length === 0 && bad.issues.length > 0);
+  const future = m.normalizeWorkBoard({ version: 2, notes: [{ id: 'a', text: 'x' }] });
+  check('便签模型：未来版本只读，不解读也不覆盖', future.readOnly === true && future.board.notes.length === 0 && future.issues.includes('future-version'));
+  const longText = 'x'.repeat(4500);
+  const raw = {
+    version: 1,
+    nextZ: 2,
+    notes: [
+      { id: 'a', text: '第一行\r\n第二行', color: 'mint', x: 1.7, y: -0.3, z: 2, createdAt: 100, updatedAt: 200 },
+      { id: 'a', text: '重复 id', color: 'blue' },
+      { id: '', text: '无 id' },
+      { id: 'b', text: '   ' },
+      { id: 'c', text: longText, color: 'nope', x: 'bad', y: null, z: 0 }
+    ]
+  };
+  const n = m.normalizeWorkBoard(raw);
+  const a = n.board.notes.find(x => x.id === 'a');
+  const c = n.board.notes.find(x => x.id === 'c');
+  check('便签模型：清洗字段、去重、默认颜色、限制长度与坐标',
+    n.readOnly === false && n.board.notes.length === 2 && a.text === '第一行\n第二行' && a.color === 'mint' && a.x === 1 && a.y === 0
+    && c.text.length === m.MAX_NOTE_TEXT && c.color === 'blue' && c.x === 0.45 && c.y === 0.4 && c.z === 2
+    && n.issues.includes('duplicate-id') && n.issues.includes('truncated-note')
+    && n.board.nextZ === 3);
+  const many = m.normalizeWorkBoard({ version: 1, notes: Array.from({ length: 120 }, (_, i) => ({ id: 'n' + i, text: 't' + i, color: 'cloud', x: 0.5, y: 0.5, z: i + 1 })) });
+  check('便签模型：最多保存 100 张', many.board.notes.length === 100 && many.issues.includes('invalid-note'));
+  const px = m.normalizedToPixels(0.5, 0.25, 1000, 800, 240, 140, 6);
+  const back = m.pixelsToNormalized(px.left, px.top, px.rangeX, px.rangeY, 6);
+  check('便签坐标：归一化与像素来回换算', px.rangeX === 748 && px.rangeY === 648 && Math.abs(back.x - 0.5) < 1e-9 && Math.abs(back.y - 0.25) < 1e-9);
+  const zero = m.normalizedToPixels(0.8, 0.2, 100, 80, 240, 140, 6);
+  const fb = m.pixelsToNormalized(6, 6, zero.rangeX, zero.rangeY, 6, 0.8, 0.2);
+  check('便签坐标：画布过小 range=0 时保留原归一化值', zero.rangeX === 0 && zero.rangeY === 0 && fb.x === 0.8 && fb.y === 0.2);
+  const made = m.makeWorkNote({ id: 'z', text: 'a\r\nb', color: 'lilac', x: 0.2, y: 0.3, z: 5, now: 123 });
+  check('便签模型：新建便签字段完整', made.text === 'a\nb' && made.color === 'lilac' && made.x === 0.2 && made.y === 0.3 && made.z === 5 && made.createdAt === 123 && made.updatedAt === 123);
+}
 
 // —— 全局右上角设置入口：打开页内设置弹窗（静态结构断言，交互在后文设置区测试） ——
 {

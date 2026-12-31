@@ -23,6 +23,19 @@ const STUB = `
 (function () {
   localStorage.setItem('omo_shots_sync', JSON.stringify({ faviconCdn: true }));
   const now = Date.now(), DAY = 86400000;
+  // 工作页便签演示数据（只存在本地；不随 sync 同步）
+  localStorage.setItem('omo_shots_local', JSON.stringify({
+    omo_work_board: {
+      version: 1,
+      nextZ: 5,
+      notes: [
+        { id: 'n1', text: 'CAD 快捷键\\nL 直线 · C 圆 · TR 修剪\\nESC 取消 · 空格 重复上一命令', color: 'blue', x: 0.05, y: 0.12, z: 1, createdAt: now - 4000, updatedAt: now - 4000 },
+        { id: 'n2', text: '今日重点\\n1. 确认洞洞板和便签的配色方向\\n2. 随手贴一张便签试试', color: 'mint', x: 0.56, y: 0.07, z: 2, createdAt: now - 3000, updatedAt: now - 3000 },
+        { id: 'n3', text: '小贴士\\n按住便签顶部拖动，\\n松手后会自动记住位置。', color: 'cloud', x: 0.07, y: 0.55, z: 3, createdAt: now - 2000, updatedAt: now - 2000 },
+        { id: 'n4', text: '灵感\\n工作页不是表格，\\n是一块可以随手贴东西的板。', color: 'lilac', x: 0.40, y: 0.36, z: 4, createdAt: now - 1000, updatedAt: now - 1000 }
+      ]
+    }
+  }));
   const bm = (id, title, url, parentId, index, ageDays) => ({
     id, title, url, parentId, index, dateAdded: now - Math.round(ageDays * DAY)
   });
@@ -106,6 +119,21 @@ const STUB = `
           return Promise.resolve(Object.assign({}, defaults, saved));
         },
         set() { return Promise.resolve(); }
+      },
+      local: {
+        get(keys) {
+          let saved = {};
+          try { saved = JSON.parse(localStorage.getItem('omo_shots_local') || '{}'); } catch (e) {}
+          if (typeof keys === 'string') return Promise.resolve(saved[keys] === undefined ? {} : { [keys]: saved[keys] });
+          return Promise.resolve(Object.assign({}, saved));
+        },
+        set(obj) {
+          let saved = {};
+          try { saved = JSON.parse(localStorage.getItem('omo_shots_local') || '{}'); } catch (e) {}
+          Object.assign(saved, obj);
+          localStorage.setItem('omo_shots_local', JSON.stringify(saved));
+          return Promise.resolve();
+        }
       },
       onChanged: { addListener() {} }
     },
@@ -209,6 +237,11 @@ try {
   await sleep(3500);   // 等待真实 favicon 从 CDN 加载/降级完成
   // 第一页：首页承载时钟 / 搜索栏 / 工作工具，打开即在第一页
   await shot('01-home.png', 1440, 900);
+
+  // 第二页：工作页便签洞洞板（演示便签预置在 localStorage）
+  await ev(`document.querySelector('#pageNav button[data-target="pageWork"]').click()`);
+  await sleep(1400);
+  await shot('06-work-board.png', 1440, 900);
 
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   // 第三页：收藏页（收藏夹管理栏）

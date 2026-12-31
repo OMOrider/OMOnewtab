@@ -43,6 +43,9 @@ const STUB = `
   window.__optionsOpened = 0;
   window.__treeCalls = 0;
   window.__storageSets = 0;
+  window.__localSets = 0;
+  window.__localGetError = false;
+  window.__localSetError = false;
   window.__fire = (type, ...args) => fire(L[type] || [], args);
   window.open = function (u, target, features) { window.__opened.push([u, target, features]); return null; };
 
@@ -88,6 +91,34 @@ const STUB = `
           return Promise.resolve();
         }
       },
+      local: {
+        get(keys) {
+          if (window.__localGetError) return Promise.reject(new Error('local get failed'));
+          let saved = {};
+          try { saved = JSON.parse(localStorage.getItem('omo_stub_local') || '{}'); } catch (e) {}
+          if (typeof keys === 'string') return Promise.resolve(saved[keys] === undefined ? {} : { [keys]: saved[keys] });
+          if (Array.isArray(keys)) {
+            const out = {};
+            keys.forEach(k => { if (saved[k] !== undefined) out[k] = saved[k]; });
+            return Promise.resolve(out);
+          }
+          return Promise.resolve(Object.assign({}, saved));
+        },
+        set(obj) {
+          window.__localSets++;
+          if (window.__localSetError) return Promise.reject(new Error('local set failed'));
+          let saved = {};
+          try { saved = JSON.parse(localStorage.getItem('omo_stub_local') || '{}'); } catch (e) {}
+          const changes = {};
+          for (const k of Object.keys(obj)) {
+            changes[k] = { oldValue: saved[k], newValue: obj[k] };
+            saved[k] = obj[k];
+          }
+          localStorage.setItem('omo_stub_local', JSON.stringify(saved));
+          setTimeout(() => fire(L.storage, [changes, 'local']), 0);
+          return Promise.resolve();
+        }
+      },
       onChanged: { addListener(fn) { L.storage.push(fn); } }
     },
     bookmarks: {
@@ -126,6 +157,15 @@ const STUB = `
     try { saved = JSON.parse(localStorage.getItem(SYNC_KEY) || '{}'); } catch (e) {}
     localStorage.setItem(SYNC_KEY, JSON.stringify(Object.assign(saved, obj)));
     fire(L.storage, [{}, 'sync']);
+  };
+  // 模拟另一个标签页写入 chrome.storage.local 并触发 onChanged
+  window.__setLocal = function (key, value) {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem('omo_stub_local') || '{}'); } catch (e) {}
+    const oldValue = saved[key];
+    saved[key] = value;
+    localStorage.setItem('omo_stub_local', JSON.stringify(saved));
+    fire(L.storage, [{ [key]: { oldValue, newValue: value } }, 'local']);
   };
 
   try { window.chrome = Object.assign(window.chrome || {}, chromeStub); }
@@ -476,11 +516,136 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
   await sleep(250);
 
-  /* ---- 第二页「工作页」是占位页：圆点可翻到并高亮 ---- */
+  /* ---- 第二页「工作页」：便签洞洞板（空态 → 新建 → 拖动 → 编辑 → 键盘 → 删除撤销 → 同步/失败） ---- */
   await ev(`document.querySelector('#pageNav button[data-target="pageWork"]').click()`);
   await sleep(900);
-  const onWork = JSON.parse(await ev(`JSON.stringify({ y: window.scrollY, workTop: document.getElementById('pageWork').offsetTop, activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0], title: (document.querySelector('#pageWork .page-placeholder-title') || {}).textContent, hint: (document.querySelector('#pageWork .page-placeholder-hint') || {}).textContent })`));
-  check('第二页工作页是占位页且圆点可翻到并高亮', Math.abs(onWork.y - onWork.workTop) <= 2 && onWork.activeDot === '工作页' && onWork.title === '工作页' && onWork.hint === '内容待添加', JSON.stringify(onWork));
+  const onWork = JSON.parse(await ev(`JSON.stringify((() => {
+    const p = document.getElementById('pageWork'), board = document.getElementById('workBoard'), canvas = document.getElementById('workBoardCanvas'), add = document.getElementById('btnAddWorkNote'), empty = document.getElementById('workBoardEmpty');
+    const br = board.getBoundingClientRect(), cr = canvas.getBoundingClientRect(), ar = add.getBoundingClientRect();
+    return {
+      y: window.scrollY, workTop: p.offsetTop,
+      activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0],
+      boardVisible: br.width > 100 && br.height > 200, canvasW: Math.round(cr.width), canvasH: Math.round(cr.height),
+      addVisible: ar.width > 0 && ar.height > 0 && getComputedStyle(add).display !== 'none',
+      addInside: ar.left >= br.left && ar.right <= br.right && ar.top >= br.top && ar.bottom <= br.bottom,
+      emptyVisible: !empty.classList.contains('hidden'), emptyTitle: document.getElementById('workBoardEmptyTitle').textContent,
+      noPlaceholder: !document.querySelector('.page-placeholder-title, .page-placeholder-hint') && !p.textContent.includes('内容待添加'),
+      modalHidden: document.getElementById('workNoteMask').classList.contains('hidden'),
+      boardBg: getComputedStyle(board).backgroundImage
+    };
+  })())`));
+  check('第二页工作页是便签洞洞板：翻页高亮、板面网格、空态与右下角入口', Math.abs(onWork.y - onWork.workTop) <= 2 && onWork.activeDot === '工作页' && onWork.boardVisible && onWork.canvasW > 400 && onWork.canvasH > 300 && onWork.addVisible && onWork.addInside && onWork.emptyVisible && onWork.emptyTitle === '这块板还空着' && onWork.noPlaceholder && onWork.modalHidden && /radial-gradient/.test(onWork.boardBg), JSON.stringify({ ...onWork, boardBg: onWork.boardBg.slice(0, 80) }));
+  await ev(`document.getElementById('btnAddWorkNote').click()`);
+  await sleep(200);
+  const noteModal = JSON.parse(await ev(`JSON.stringify({ open: !document.getElementById('workNoteMask').classList.contains('hidden'), role: document.querySelector('#workNoteMask .note-modal').getAttribute('role'), ariaModal: document.querySelector('#workNoteMask .note-modal').getAttribute('aria-modal'), focus: document.activeElement && document.activeElement.id, colors: document.querySelectorAll('#workNoteMask input[name="noteColor"]').length, saveText: document.getElementById('btnWorkNoteSave').textContent, title: document.getElementById('workNoteModalTitle').textContent })`));
+  check('点击便签入口打开 dialog 编辑弹窗并聚焦多行输入框（四色可选）', noteModal.open && noteModal.role === 'dialog' && noteModal.ariaModal === 'true' && noteModal.focus === 'workNoteText' && noteModal.colors === 4 && noteModal.saveText === '贴上去' && noteModal.title === '新建便签', JSON.stringify(noteModal));
+  await ev(`document.getElementById('btnWorkNoteSave').click()`);
+  await sleep(150);
+  const emptyErr = JSON.parse(await ev(`JSON.stringify({ error: document.getElementById('workNoteError').textContent, shown: !document.getElementById('workNoteError').classList.contains('hidden'), open: !document.getElementById('workNoteMask').classList.contains('hidden'), sets: window.__localSets })`));
+  check('空便签不写入存储且弹窗保留', emptyErr.error.includes('不能为空') && emptyErr.shown && emptyErr.open && emptyErr.sets === 0, JSON.stringify(emptyErr));
+  const noteText = 'CAD 快捷键\nL 直线 · C 圆 · TR 修剪\n<img src=x onerror="window.__xss=1">';
+  await ev(`(() => { const t = document.getElementById('workNoteText'); t.value = ${JSON.stringify(noteText)}; t.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#workNoteMask input[name="noteColor"][value="lilac"]').checked = true; })()`);
+  const setsBeforeSave = await ev(`window.__localSets`);
+  await ev(`document.getElementById('btnWorkNoteSave').click()`);
+  await sleep(500);
+  const created = JSON.parse(await ev(`(() => {
+    const el = document.querySelector('#workNoteLayer .note');
+    const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board;
+    const n = raw && raw.notes && raw.notes[0];
+    const br = document.getElementById('workBoardCanvas').getBoundingClientRect();
+    const r = el ? el.getBoundingClientRect() : null;
+    return JSON.stringify({
+      notes: document.querySelectorAll('#workNoteLayer .note').length, count: document.getElementById('workNoteCount').textContent,
+      emptyHidden: document.getElementById('workBoardEmpty').classList.contains('hidden'), modalClosed: document.getElementById('workNoteMask').classList.contains('hidden'),
+      focusedNote: document.activeElement && document.activeElement.classList.contains('note'),
+      text: el && el.querySelector('.note-body').textContent, cls: el && el.querySelector('.note-inner').className, xss: !!window.__xss,
+      stored: n ? { version: raw.version, nextZ: raw.nextZ, id: n.id, text: n.text, color: n.color, x: n.x, y: n.y, z: n.z } : null,
+      setsDelta: window.__localSets - ${setsBeforeSave},
+      inBounds: r ? (r.left >= br.left + 5 && r.top >= br.top + 5 && r.right <= br.right - 5 && r.bottom <= br.bottom - 5) : false,
+      toast: document.querySelector('.toast-text') && document.querySelector('.toast-text').textContent
+    });
+  })()`));
+  check('写下中文多行便签并贴上板面：纯文本安全、淡紫色、写入 storage.local 且不逃出板面', created.notes === 1 && created.count === '1 张' && created.emptyHidden && created.modalClosed && created.focusedNote && created.text === noteText && /note-lilac/.test(created.cls) && !created.xss && created.stored && created.stored.version === 1 && created.stored.nextZ === 2 && created.stored.text === noteText && created.stored.color === 'lilac' && created.stored.x >= 0 && created.stored.x <= 1 && created.stored.y >= 0 && created.stored.y <= 1 && created.stored.z === 1 && created.setsDelta === 1 && created.inBounds, JSON.stringify(created));
+
+  /* 拖动：只松手写一次、位置留在板面内、页面不翻页 */
+  const dragInfo = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note'); const head = el.querySelector('.note-head').getBoundingClientRect(); const r = el.getBoundingClientRect(); const raw = JSON.parse(localStorage.getItem('omo_stub_local')).omo_work_board; return JSON.stringify({ id: el.dataset.id, headX: head.left + 30, headY: head.top + head.height / 2, left: r.left, top: r.top, x: raw.notes[0].x, y: raw.notes[0].y, sets: window.__localSets }); })()`));
+  const dragDx = -90, dragDy = -46;
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dragInfo.headX, y: dragInfo.headY });
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: dragInfo.headX, y: dragInfo.headY, button: 'left', buttons: 1, clickCount: 1 });
+  for (let i = 1; i <= 6; i++) {
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dragInfo.headX + dragDx * i / 6, y: dragInfo.headY + dragDy * i / 6, button: 'left', buttons: 1 });
+    await sleep(20);
+  }
+  const midWrites = await ev(`window.__localSets`);
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: dragInfo.headX + dragDx, y: dragInfo.headY + dragDy, button: 'left', buttons: 0, clickCount: 1 });
+  await sleep(500);
+  const dragged = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note[data-id="${dragInfo.id}"]'); const r = el ? el.getBoundingClientRect() : null; const raw = JSON.parse(localStorage.getItem('omo_stub_local')).omo_work_board; const sn = raw.notes.find(n => n.id === '${dragInfo.id}'); const br = document.getElementById('workBoardCanvas').getBoundingClientRect(); return JSON.stringify({ dx: r ? Math.round(r.left - ${dragInfo.left}) : null, dy: r ? Math.round(r.top - ${dragInfo.top}) : null, x: sn && sn.x, y: sn && sn.y, setsDelta: window.__localSets - ${dragInfo.sets}, midDelta: ${midWrites} - ${dragInfo.sets}, dragging: !!document.querySelector('.is-dragging'), scrollY: window.scrollY, workTop: document.getElementById('pageWork').offsetTop, textStill: el && el.querySelector('.note-body').textContent === ${JSON.stringify(noteText)}, inBounds: r ? (r.left >= br.left + 5 && r.top >= br.top + 5 && r.right <= br.right - 5 && r.bottom <= br.bottom - 5) : false }); })()`));
+  check('拖动便签像白板一样移动：拖动中不写存储、松手写一次、位置持久化且不翻页', Math.abs(dragged.dx - dragDx) <= 2 && Math.abs(dragged.dy - dragDy) <= 2 && dragged.x !== dragInfo.x && dragged.y !== dragInfo.y && dragged.setsDelta === 1 && dragged.midDelta === 0 && !dragged.dragging && Math.abs(dragged.scrollY - dragged.workTop) <= 2 && dragged.textStill && dragged.inBounds, JSON.stringify({ dragInfo, dragged }));
+
+  /* 编辑：F2 打开同一弹窗，正文变短后像素位置不跳 */
+  await ev(`(() => { const el = document.querySelector('#workNoteLayer .note'); el.focus(); })()`);
+  const beforeEdit = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note'); const r = el.getBoundingClientRect(); return JSON.stringify({ left: Math.round(r.left * 100) / 100, top: Math.round(r.top * 100) / 100, height: r.height }); })()`));
+  await key('F2');
+  await sleep(200);
+  const editModal = JSON.parse(await ev(`JSON.stringify({ open: !document.getElementById('workNoteMask').classList.contains('hidden'), title: document.getElementById('workNoteModalTitle').textContent, save: document.getElementById('btnWorkNoteSave').textContent, value: document.getElementById('workNoteText').value, color: document.querySelector('#workNoteMask input[name="noteColor"]:checked').value, focus: document.activeElement && document.activeElement.id })`));
+  check('F2 打开编辑弹窗并回填内容与颜色', editModal.open && editModal.title === '编辑便签' && editModal.save === '保存' && editModal.value === noteText && editModal.color === 'lilac' && editModal.focus === 'workNoteText', JSON.stringify({ ...editModal, value: editModal.value.slice(0, 20) }));
+  await ev(`(() => { const t = document.getElementById('workNoteText'); t.value = '改短后的便签'; })()`);
+  await ev(`document.getElementById('btnWorkNoteSave').click()`);
+  await sleep(600);
+  const edited = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note'); const r = el.getBoundingClientRect(); const raw = JSON.parse(localStorage.getItem('omo_stub_local')).omo_work_board; return JSON.stringify({ text: el.querySelector('.note-body').textContent, left: Math.round(r.left * 100) / 100, top: Math.round(r.top * 100) / 100, height: r.height, x: raw.notes[0].x, y: raw.notes[0].y, focusedNote: document.activeElement && document.activeElement.classList.contains('note'), modalClosed: document.getElementById('workNoteMask').classList.contains('hidden') }); })()`));
+  check('保存编辑后内容更新、弹窗关闭且便签像素位置不变（高度变化不跳位）', edited.text === '改短后的便签' && edited.modalClosed && edited.focusedNote && Math.abs(edited.left - beforeEdit.left) <= 1 && Math.abs(edited.top - beforeEdit.top) <= 1 && edited.height < beforeEdit.height - 10, JSON.stringify({ beforeEdit, edited }));
+
+  /* 键盘方向键移动：Shift+→ 移动 32px，停止后防抖保存 */
+  const kbBefore = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note'); const r = el.getBoundingClientRect(); return JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top), sets: window.__localSets }); })()`));
+  await key('ArrowRight', 8);
+  await sleep(450);
+  const kbAfter = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note'); const r = el.getBoundingClientRect(); const raw = JSON.parse(localStorage.getItem('omo_stub_local')).omo_work_board; return JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top), x: raw.notes[0].x, setsDelta: window.__localSets - ${kbBefore.sets} }); })()`));
+  check('聚焦便签后 Shift+→ 移动 32px 并防抖写回存储', kbAfter.left - kbBefore.left === 32 && kbAfter.top === kbBefore.top && kbAfter.setsDelta === 1, JSON.stringify({ kbBefore, kbAfter }));
+
+  /* 删除 + Toast 撤销 */
+  await ev(`document.querySelector('#workNoteLayer .note [data-action="delete"]').click()`);
+  await sleep(500);
+  const deleted = JSON.parse(await ev(`JSON.stringify({ notes: document.querySelectorAll('#workNoteLayer .note').length, emptyVisible: !document.getElementById('workBoardEmpty').classList.contains('hidden'), count: document.getElementById('workNoteCount').textContent, toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent, action: [...document.querySelectorAll('.toast-action')].pop() && [...document.querySelectorAll('.toast-action')].pop().textContent, stored: JSON.parse(localStorage.getItem('omo_stub_local')).omo_work_board.notes.length })`));
+  check('删除便签后立即移除并显示可撤销 Toast', deleted.notes === 0 && deleted.emptyVisible && deleted.count === '0 张' && deleted.toast === '已删除便签' && deleted.action === '撤销' && deleted.stored === 0, JSON.stringify(deleted));
+  await ev(`[...document.querySelectorAll('.toast-action')].pop().click()`);
+  await sleep(500);
+  const restored = JSON.parse(await ev(`JSON.stringify({ notes: document.querySelectorAll('#workNoteLayer .note').length, text: document.querySelector('#workNoteLayer .note .note-body') && document.querySelector('#workNoteLayer .note .note-body').textContent, emptyHidden: document.getElementById('workBoardEmpty').classList.contains('hidden'), stored: JSON.parse(localStorage.getItem('omo_stub_local')).omo_work_board.notes.length })`));
+  check('撤销恢复便签及其内容与位置', restored.notes === 1 && restored.text === '改短后的便签' && restored.emptyHidden && restored.stored === 1, JSON.stringify(restored));
+
+  /* 跨标签页同步：外部 local 更新（空闲时）自动刷新 UI */
+  await ev(`window.__setLocal('omo_work_board', { version: 1, nextZ: 2, notes: [{ id: 'ext-1', text: '来自另一个标签页', color: 'mint', x: 0.2, y: 0.2, z: 1, createdAt: 1, updatedAt: 1 }] })`);
+  await sleep(500);
+  const synced = JSON.parse(await ev(`JSON.stringify({ text: document.querySelector('#workNoteLayer .note-body') && document.querySelector('#workNoteLayer .note-body').textContent, count: document.getElementById('workNoteCount').textContent, cls: document.querySelector('#workNoteLayer .note-inner') && document.querySelector('#workNoteLayer .note-inner').className })`));
+  check('其他标签页写入 storage.local 后空闲状态自动刷新便签', synced.text === '来自另一个标签页' && synced.count === '1 张' && /note-mint/.test(synced.cls || ''), JSON.stringify(synced));
+
+  /* 写入失败：弹窗保留、错误提示、草稿不丢 */
+  await ev(`document.getElementById('btnAddWorkNote').click()`);
+  await sleep(150);
+  await ev(`(() => { window.__localSetError = true; const t = document.getElementById('workNoteText'); t.value = '失败时保留的草稿'; document.getElementById('btnWorkNoteSave').click(); })()`);
+  await sleep(400);
+  const saveFailed = JSON.parse(await ev(`JSON.stringify({ open: !document.getElementById('workNoteMask').classList.contains('hidden'), error: document.getElementById('workNoteError').textContent, shown: !document.getElementById('workNoteError').classList.contains('hidden'), draft: document.getElementById('workNoteText').value, notes: document.querySelectorAll('#workNoteLayer .note').length })`));
+  check('写入失败时保留编辑弹窗与草稿并提示错误（不假成功）', saveFailed.open && saveFailed.shown && saveFailed.error.includes('保存失败') && saveFailed.draft === '失败时保留的草稿' && saveFailed.notes === 1, JSON.stringify(saveFailed));
+  await ev(`window.__localSetError = false; document.getElementById('btnWorkNoteCancel').click()`);
+  await sleep(200);
+
+  /* 未来版本只读：不渲染、不覆盖，恢复合法数据后重新可用 */
+  await ev(`window.__setLocal('omo_work_board', { version: 2, nextZ: 1, notes: [{ id: 'future', text: '更新的数据' }] })`);
+  await sleep(500);
+  const futureState = JSON.parse(await ev(`JSON.stringify({ title: document.getElementById('workBoardEmptyTitle').textContent, sub: document.getElementById('workBoardEmptySub').textContent, addDisabled: document.getElementById('btnAddWorkNote').disabled, notes: document.querySelectorAll('#workNoteLayer .note').length, storedVersion: JSON.parse(localStorage.getItem('omo_stub_local')).omo_work_board.version })`));
+  check('未来 schema 版本只读提示并禁用新建，不覆盖新格式数据', futureState.title.includes('更新版本') && futureState.addDisabled === true && futureState.notes === 0 && futureState.storedVersion === 2, JSON.stringify(futureState));
+  await ev(`window.__setLocal('omo_work_board', { version: 1, nextZ: 2, notes: [{ id: 'restored-1', text: '恢复后的便签', color: 'blue', x: 0.3, y: 0.3, z: 1, createdAt: 1, updatedAt: 1 }] })`);
+  await sleep(500);
+  const recovered = JSON.parse(await ev(`JSON.stringify({ notes: document.querySelectorAll('#workNoteLayer .note').length, text: document.querySelector('#workNoteLayer .note-body') && document.querySelector('#workNoteLayer .note-body').textContent, addDisabled: document.getElementById('btnAddWorkNote').disabled, count: document.getElementById('workNoteCount').textContent })`));
+  check('恢复合法版本后便签重新渲染且新增按钮可用', recovered.notes === 1 && recovered.text === '恢复后的便签' && recovered.addDisabled === false && recovered.count === '1 张', JSON.stringify(recovered));
+  /* 长便签：正文内部滚动，滚轮不翻页 */
+  const longText = Array.from({ length: 30 }, (_, i) => '快捷指令 ' + (i + 1)).join('\n');
+  await ev(`window.__setLocal('omo_work_board', { version: 1, nextZ: 2, notes: [{ id: 'long-1', text: ${JSON.stringify(longText)}, color: 'cloud', x: 0.3, y: 0.2, z: 1, createdAt: 1, updatedAt: 1 }] })`);
+  await sleep(500);
+  const longInfo = JSON.parse(await ev(`(() => { const el = document.querySelector('#workNoteLayer .note[data-id="long-1"]'); const body = el && el.querySelector('.note-body'); const r = body ? body.getBoundingClientRect() : null; return JSON.stringify({ has: !!el, scrollable: body ? body.scrollHeight > body.clientHeight : false, x: r ? r.left + r.width / 2 : 0, y: r ? r.top + 40 : 0, pageY: window.scrollY, workTop: document.getElementById('pageWork').offsetTop }); })()`));
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: longInfo.x, y: longInfo.y, deltaX: 0, deltaY: 120, modifiers: 0 });
+  await sleep(500);
+  const longAfter = JSON.parse(await ev(`(() => { const body = document.querySelector('#workNoteLayer .note[data-id="long-1"] .note-body'); return JSON.stringify({ scrollTop: body ? body.scrollTop : -1, pageY: window.scrollY, workTop: document.getElementById('pageWork').offsetTop, jumping: document.documentElement.classList.contains('js-jump') }); })()`));
+  check('长便签正文内部滚动，滚轮不翻页', longInfo.has && longInfo.scrollable && longAfter.scrollTop > 0 && Math.abs(longAfter.pageY - longAfter.workTop) <= 2 && !longAfter.jumping, JSON.stringify({ longInfo, longAfter }));
   const gearOnWork = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const cs = getComputedStyle(b); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return JSON.stringify({ visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0, position: cs.position, top: Math.round(r.top), rightGap: Math.round(window.innerWidth - r.right), onTop: hit === b || b.contains(hit) }); })()`));
   check('工作页上设置齿轮仍固定右上角且可点击', gearOnWork.visible && gearOnWork.position === 'fixed' && gearOnWork.top <= 40 && gearOnWork.rightGap >= 0 && gearOnWork.rightGap <= 40 && gearOnWork.onTop, JSON.stringify(gearOnWork));
   await ev(`document.getElementById('workSettings').focus(); document.getElementById('workSettings').click()`);

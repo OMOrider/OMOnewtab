@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261231-02';
+const BUILD = '20261231-03';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINE_NAME, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -14,6 +14,7 @@ import { urlLikeHref, searchHref, parseSearchQuery, scoreCandidate, rankCandidat
 import { faviconSrc, showLetterPlaceholder, fallbackToCdn } from './src/favicon.js';
 import { countBookmarks, isRootId, collectAllBookmarks, collectFolderChoices, findParent, snapshotNode, restoreNode, findNodeById, nodeContainsId } from './src/bookmark-utils.js';
 import { ROVING_SEL, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem } from './src/roving.js';
+import { createWorkBoard } from './src/work-board.js';
 
 /* ---------- 小工具 ---------- */
 
@@ -1228,6 +1229,7 @@ function renderPrivateFolderC() {
 
 /* ---------- 四页结构：首页 / 工作页 / 收藏页 / 私人页 ---------- */
 const PAGES = ['pageHome', 'pageWork', 'pageFavs', 'pagePrivate'];
+const workBoard = createWorkBoard({ showToast });
 
 /* 布局模式：宽屏（>880px）= 纯翻页模式，四页都能装进视口、只有页内容器自己滚；
  * 窄屏（≤880px）= 原生文档滚动（style.css 里单栏堆叠、收藏列表不再限高）。
@@ -1349,9 +1351,19 @@ function setupPageNav() {
   if (narrowMq.addEventListener) narrowMq.addEventListener('change', onNarrowChange);
   else if (narrowMq.addListener) narrowMq.addListener(onNarrowChange);
   window.addEventListener('wheel', e => {
+    // 拖动便签时滚轮不翻页
+    if (workBoard.isDragging()) { e.preventDefault(); return; }
     // 弹窗（设置弹窗 / 编辑弹窗）打开时：滚轮只作用于弹窗自身，绝不翻页，也不把滚动链传给背后页面
-    if (!el('settingsMask').classList.contains('hidden') || !el('modalMask').classList.contains('hidden')) {
+    if (!el('settingsMask').classList.contains('hidden') || !el('modalMask').classList.contains('hidden') || workBoard.isEditorOpen()) {
       const t = /** @type {Element} */ (e.target);
+      const ta = t && typeof t.closest === 'function' ? /** @type {HTMLTextAreaElement} */ (t.closest('textarea')) : null;
+      if (ta) {
+        // 编辑便签的多行文本区优先自身滚动；滚到头也不翻页、不滚动背后页面
+        const canUp = ta.scrollTop > 0 && e.deltaY < 0;
+        const canDown = ta.scrollTop < ta.scrollHeight - ta.clientHeight - 1 && e.deltaY > 0;
+        if (!canUp && !canDown) e.preventDefault();
+        return;
+      }
       const box = t && typeof t.closest === 'function' ? t.closest('.modal') : null;
       if (!box) { e.preventDefault(); return; }             // 滚在遮罩空白处：不翻页、不滚背景
       const canUp = box.scrollTop > 0 && e.deltaY < 0;
@@ -1379,7 +1391,8 @@ function setupPageNav() {
       if (scrollable.closest('.page-private .col-left') ||
           scrollable.closest('.page-favs .bm-list') ||
           scrollable.closest('.page-private .col-right') ||
-          scrollable.closest('#workTools')) {
+          scrollable.closest('#workTools') ||
+          scrollable.closest('.work-note-body')) {
         e.preventDefault();   // 禁止滚动链
         return;
       }
@@ -1587,6 +1600,8 @@ function bindEvents() {
     if (e.key !== 'Escape') return;
     // Esc 逐层关闭：只处理当前最上层，不同时关掉下面几层
     if (!ctxMenu.classList.contains('hidden')) { hideMenu({ restoreFocus: true }); return; }
+    if (workBoard.isEditorOpen()) { workBoard.closeEditor(true); return; }
+    if (workBoard.isDragging()) { workBoard.cancelDrag(); return; }
     if (!el('settingsMask').classList.contains('hidden')) { closeSettings(); return; }
     if (!el('modalMask').classList.contains('hidden')) { closeModal(); return; }
     if (multiMode) exitMultiMode();
@@ -1773,6 +1788,7 @@ bindEvents();
 el('search').focus();          // 首页（第一页）默认聚焦搜索框，打开即可直接输入
 updateViewBtn();              // 启动时按记忆的模式更新切换按钮文字
 setupPageNav();
+workBoard.init();             // 工作页便签洞洞板：异步读取 chrome.storage.local，不阻塞首页
 // 先读取设置（chrome.storage.sync），再按设置渲染各面板，避免先按默认值闪一下
 loadSettings().then(() => {
   renderWorkFolder();
@@ -1807,4 +1823,4 @@ console.log('[OMOnewtab] build', BUILD);
 
 
 /* 仅测试使用：tools/smoke.mjs 通过动态 import 读取这些内部引用 */
-export const __test = { BUILD, PAGES, currentPage, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings };
+export const __test = { BUILD, PAGES, currentPage, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings, workBoard };

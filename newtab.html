@@ -45,12 +45,40 @@
     </div>
   </section>
 
-  <!-- 第二页：工作（占位，元素待规划） -->
+  <!-- 第二页：工作（便签洞洞板） -->
   <section id="pageWork" class="page page-work" aria-label="工作页">
     <div class="page-inner">
-      <div class="page-placeholder">
-        <h1 class="page-placeholder-title">工作页</h1>
-        <p class="page-placeholder-hint">内容待添加</p>
+      <div class="work-wrap">
+        <div class="work-head">
+          <div>
+            <h1 class="work-title">工作便签</h1>
+            <p class="work-sub">随手记下，自由摆放</p>
+          </div>
+          <div class="work-meta">
+            <span id="workNoteCount" class="work-count">0 张</span>
+            <span class="work-tip">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/></svg>
+              拖动便签顶部移动
+            </span>
+          </div>
+        </div>
+        <div class="work-board" id="workBoard">
+          <div class="work-board-canvas" id="workBoardCanvas">
+            <div class="work-note-layer" id="workNoteLayer"></div>
+            <div class="work-board-empty" id="workBoardEmpty">
+              <span class="empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12l-4 4H4z"/><path d="M16 20v-4h4M8 9h8M8 12.5h5"/></svg>
+              </span>
+              <span class="empty-title" id="workBoardEmptyTitle">这块板还空着</span>
+              <span class="empty-sub" id="workBoardEmptySub">点右下角「+ 便签」，把第一条记录贴上来</span>
+              <button id="btnWorkBoardRetry" class="board-retry hidden" type="button">重试</button>
+            </div>
+          </div>
+          <button id="btnAddWorkNote" class="add-note-btn" type="button" title="新建便签">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <span>便签</span>
+          </button>
+        </div>
       </div>
     </div>
   </section>
@@ -201,6 +229,49 @@
           <button id="setSave" class="btn btn-primary" type="submit">保存</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- 工作页便签编辑弹窗 -->
+  <div id="workNoteMask" class="modal-mask hidden">
+    <div class="modal note-modal" role="dialog" aria-modal="true" aria-labelledby="workNoteModalTitle" aria-describedby="workNoteModalSub" tabindex="-1">
+      <h3 id="workNoteModalTitle">新建便签</h3>
+      <p id="workNoteModalSub" class="work-modal-sub">写好后点「贴上去」，之后可以随时拖动位置。</p>
+      <label for="workNoteText" class="field-label">内容</label>
+      <textarea id="workNoteText" maxlength="4000" placeholder="例如：CAD 快捷键&#10;L 直线 · C 圆 · TR 修剪" spellcheck="false"></textarea>
+      <fieldset class="color-field">
+        <legend>便签颜色</legend>
+        <div class="color-row">
+          <label class="color-option" title="雾蓝">
+            <input type="radio" name="noteColor" value="blue" checked>
+            <span class="swatch swatch-blue"></span>
+            <span class="color-name">雾蓝</span>
+          </label>
+          <label class="color-option" title="薄荷">
+            <input type="radio" name="noteColor" value="mint">
+            <span class="swatch swatch-mint"></span>
+            <span class="color-name">薄荷</span>
+          </label>
+          <label class="color-option" title="淡紫">
+            <input type="radio" name="noteColor" value="lilac">
+            <span class="swatch swatch-lilac"></span>
+            <span class="color-name">淡紫</span>
+          </label>
+          <label class="color-option" title="云白">
+            <input type="radio" name="noteColor" value="cloud">
+            <span class="swatch swatch-cloud"></span>
+            <span class="color-name">云白</span>
+          </label>
+        </div>
+      </fieldset>
+      <p id="workNoteError" class="note-error hidden" role="alert"></p>
+      <div class="modal-foot">
+        <span class="modal-hint">Ctrl / ⌘ + Enter 保存</span>
+        <div class="modal-actions">
+          <button id="btnWorkNoteCancel" class="btn btn-plain" type="button">取消</button>
+          <button id="btnWorkNoteSave" class="btn btn-primary" type="button">贴上去</button>
+        </div>
+      </div>
     </div>
   </div>
 

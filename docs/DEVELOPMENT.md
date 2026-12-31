@@ -18,6 +18,8 @@ OMOnewtab/
 │   ├── favicon.js      # favicon 降级链路（本地 → 可选 CDN → 首字母）
 │   ├── bookmark-utils.js # 书签树工具（计数记忆化、快照/恢复、查找）
 │   ├── roving.js       # 列表 roving tabindex 键盘导航
+│   ├── work-board-model.js # 工作页便签纯数据模型（清洗、坐标换算、配额）
+│   ├── work-board.js   # 工作页便签洞洞板（chrome.storage.local、拖动、编辑、同步、撤销）
 │   └── globals.d.ts    # 页面级类型声明
 ├── style.css           # 全部样式
 ├── options.html        # 选项页（设置界面）
@@ -55,7 +57,7 @@ OMOnewtab/
    node tools/smoke.mjs
    ```
 
-   用假 DOM / 假 `chrome.bookmarks` 在 Node 里动态 import 真实页面模块（入口 + `src/*.js`），检查收藏树过滤、favicon 降级链路、启动时只发一次 `getTree`、键盘操作、多选、拖拽校验、时钟节流等。全部通过时打印「全部通过」并返回 0，否则列出失败项并返回 1。
+   用假 DOM / 假 `chrome.bookmarks` 在 Node 里动态 import 真实页面模块（入口 + `src/*.js`），检查收藏树过滤、favicon 降级链路、启动时只发一次 `getTree`、键盘操作、多选、拖拽校验、时钟节流，以及工作页便签模型（清洗、坐标换算、配额、未来版本只读）与本地存储隔离等。全部通过时打印「全部通过」并返回 0，否则列出失败项并返回 1。
 
 2. **类型检查（仅开发需要）**
 
