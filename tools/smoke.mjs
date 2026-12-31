@@ -7,6 +7,8 @@ const srcDir = new URL('../src/', import.meta.url);
 const srcFiles = fs.readdirSync(srcDir).filter(f => f.endsWith('.js')).sort();
 // 静态断言面向全部页面源码（入口 + 拆出的模块）
 const code = read('../newtab.js') + '\n' + srcFiles.map(f => read('../src/' + f)).join('\n');
+const configSrc = read('../src/config.js');
+const searchSrc = read('../src/search-core.js');
 const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 const html = fs.readFileSync(new URL('../newtab.html', import.meta.url), 'utf8');
 const optionsHtml = fs.readFileSync(new URL('../options.html', import.meta.url), 'utf8');
@@ -239,8 +241,8 @@ check('工作页（第二页）是占位样式居中且不溢出',
     /<div id="settingsMask"[^>]*class="modal-mask hidden"/.test(html)
     && /id="settingsTitle"/.test(html)
     && /role="dialog" aria-modal="true" aria-labelledby="settingsTitle"/.test(html)
-    && ['setSearchEngine', 'setFaviconCdn', 'setToolSource', 'setWorkFolder', 'setPrivateFolder', 'setToolcFolder', 'setReset', 'setCancel', 'setSave'].every(id => html.includes('id="' + id + '"'))
-    && !/id="setRecentDays"/.test(html) && !/最近添加/.test(html));
+    && ['setFaviconCdn', 'setToolSource', 'setWorkFolder', 'setPrivateFolder', 'setToolcFolder', 'setReset', 'setCancel', 'setSave'].every(id => html.includes('id="' + id + '"'))
+    && !/id="setSearchEngine"|id="setRecentDays"|最近添加/.test(html));
   check('设置弹窗三个工具文件夹改为下拉选择',
     /<select id="setWorkFolder" aria-label="首页工具文件夹"><\/select>/.test(html)
     && /<select id="setPrivateFolder"[^>]*><\/select>/.test(html)
@@ -394,10 +396,13 @@ check('工作页仍有搜索框', /id="searchWrap"/.test(html));
 check('代码不再搬运搜索框', !/syncSearchAnchor|syncSearchToCurrentPage/.test(code));
 check('收藏页标题栏顶对齐（12px 上内边距）',
   /\.page-favs \.list-head\s*\{[^}]*padding-top:\s*12px/.test(css));
-check('首页工具区保持单列（用户偏好），标题与列表共用搜索框 600px 轴线',
-  /\.page-home \.tool-head\s*\{[^}]*max-width:\s*600px[^}]*width:\s*100%[^}]*margin:\s*12px auto 10px[^}]*justify-content:\s*flex-start/.test(css)
-  && /\.page-home #workTools\s*\{[^}]*width:\s*100%[^}]*max-width:\s*600px[^}]*margin:\s*0 auto/.test(css)
-  && /\.tool-list\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column/.test(css)
+check('首页工具区保持单列（用户偏好），标题与 420px 工具列表恢复居中',
+  /\.page-home \.tool-head\s*\{\s*flex:\s*0 0 auto;?\s*\}/.test(css)
+  && !/\.page-home \.tool-head\s*\{[^}]*(max-width:\s*600px|justify-content:\s*flex-start)/.test(css)
+  && /\.tool-head\s*\{[^}]*display:\s*flex[^}]*justify-content:\s*center/.test(css)
+  && /\.tool-list\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*max-width:\s*420px[^}]*margin:\s*0 auto/.test(css)
+  && /\.page-home #workTools\s*\{[^}]*flex:\s*1 1 auto[^}]*overflow-y:\s*auto/.test(css)
+  && !/\.page-home #workTools\s*\{[^}]*(max-width:\s*600px|width:\s*100%)/.test(css)
   && /\.tool-item\s*\{[^}]*text-align:\s*left/.test(css)
   && !/\.page-home (?:#workTools|\.tool-list|\.tool-head)[^{]*\{[^}]*display:\s*grid/.test(css));
 check('首页键盘焦点可见与占位文字可读性',
@@ -413,18 +418,13 @@ check('首页轻质感：背景径向高光 / 搜索框静态微阴影 / 面板�
   && /\.tool-item\s*\{[^}]*transition:\s*background \.14s ease, color \.14s ease/.test(css)
   && /\.tool-item:hover \.tool-tile,\s*\.tool-item:focus-visible \.tool-tile\s*\{[^}]*transform:\s*translateY\(-1px\)/.test(css)
   && /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.tool-item:hover \.tool-tile[\s\S]*?transform:\s*none/.test(css));
-check('搜索框空态默认引擎标签结构（aria-hidden 非交互）',
-  /id="searchWrap" class="search-wrap is-empty"/.test(html)
-  && /<span id="searchEngineBadge" class="search-engine-badge hidden" aria-hidden="true"><\/span>/.test(html)
-  && /let engineBadgeReady = false;/.test(code)
-  && /\.search-engine-badge\s*\{[^}]*position:\s*absolute[^}]*right:\s*14px/.test(css)
-  && /\.search-wrap\.is-empty \.search\s*\{[^}]*padding-right:\s*108px/.test(css));
-check('引擎标签由设置同步 + 输入/清空切换显隐',
-  /function syncEngineBadge\(\)/.test(code)
-  && /SEARCH_ENGINES\[settings\.searchEngine\] \|\| SEARCH_ENGINES\.bing\)\.name/.test(code)
-  && /badge\.classList\.toggle\('hidden', !empty\)/.test(code)
-  && /badge\.classList\.toggle\('hidden', !\(empty && engineBadgeReady\)\)/.test(code)
-  && /wrap\.classList\.toggle\('is-empty', empty\)/.test(code));
+check('搜索固定必应：多引擎 / 前缀 / 设置选择 / 引擎标签均已移除',
+  !/SEARCH_ENGINES|SEARCH_PREFIXES|syncEngineBadge|engineBadgeReady|searchEngineBadge|search-engine-badge|is-empty/.test(html + code + css)
+  && !/searchEngine|setSearchEngine|默认搜索引擎/.test(html + optionsHtml + optionsJs + code)
+  && !/google\.com|baidu\.com\/s|duckduckgo|SEARCH_PREFIXES/.test(searchSrc + configSrc)
+  && /export const SEARCH_URL = 'https:\/\/www\.bing\.com\/search\?q=';/.test(configSrc)
+  && /export function searchHref\(keyword\) \{\s*return SEARCH_URL \+ encodeURIComponent/.test(searchSrc)
+  && /export function parseSearchQuery\(raw\) \{[\s\S]*?return \{\s*text: text,\s*keyword: text,\s*openUrl: urlLikeHref\(text\)\s*\};/.test(searchSrc));
 
 // —— 工具文件夹：名字优先、位置兜底（TOOL_SOURCE = 'auto'）——
 const toolTree = [{ id: '0', title: '', children: [
@@ -446,8 +446,9 @@ check('位置兜底：第 3 个存在', t.resolveToolFolder('工具C', 2, toolRo
 check('位置兜底：越界返回 null', t.resolveToolFolder('工具D', 3, toolRoot) === null);
 check('空态提示：找到但没书签', t.toolFolderHint('工具B', 1, { title: '空文件夹', children: [] }).includes('还没有书签'));
 check('空态提示：没找到时说明第几个', t.toolFolderHint('工具B', 1, null).includes('第 2 个'));
-check('设置默认值：必应 / 在线图标关闭 / auto，不再含最近添加天数',
-  t.settings.searchEngine === 'bing' && t.settings.faviconCdn === false && t.settings.toolSource === 'auto'
+check('设置默认值：在线图标关闭 / auto，不含 searchEngine 与最近添加天数',
+  !('searchEngine' in t.settings) && !('searchEngine' in t.SETTINGS_DEFAULTS)
+  && t.settings.faviconCdn === false && t.settings.toolSource === 'auto'
   && !('recentDays' in t.settings) && !('recentDays' in t.SETTINGS_DEFAULTS),
   JSON.stringify(t.settings));
 {
@@ -604,17 +605,15 @@ t.expanded.delete('12');
 storage.delete(t.EXPANDED_KEY);
 
 // —— 命令面板：解析 / 检索 / 键盘交互 ——
-const p1 = t.parseSearchQuery('g react hooks');
-check('前缀 g → Google 且关键词去掉前缀', p1.engine === 'google' && p1.keyword === 'react hooks' && !p1.openUrl, JSON.stringify(p1));
-const p2 = t.parseSearchQuery('bd 天气');
-check('前缀 bd → 百度', p2.engine === 'baidu' && p2.keyword === '天气', JSON.stringify(p2));
-const p3 = t.parseSearchQuery('github.com');
-check('网址输入识别为直接打开', p3.openUrl === 'https://github.com/', JSON.stringify(p3));
+const p1 = t.parseSearchQuery('hello world');
+check('普通文本按必应搜索（无 engine / prefixed 字段）', p1.keyword === 'hello world' && !p1.openUrl && !('engine' in p1) && !('prefixed' in p1), JSON.stringify(p1));
+const p2 = t.parseSearchQuery('github.com');
+check('网址输入识别为直接打开', p2.openUrl === 'https://github.com/', JSON.stringify(p2));
+const p3 = t.parseSearchQuery('g react hooks');
+check('不再解析引擎前缀：文本原样作为必应关键词', p3.keyword === 'g react hooks' && p3.openUrl === '' && !('engine' in p3), JSON.stringify(p3));
 const p4 = t.parseSearchQuery('g github.com');
-check('带前缀时不当作网址直开', p4.openUrl === '' && p4.engine === 'google', JSON.stringify(p4));
-const p5 = t.parseSearchQuery('hello world');
-check('普通文本按默认必应搜索', p5.engine === 'bing' && !p5.openUrl, JSON.stringify(p5));
-check('搜索 URL 编码正确', t.searchHref('a b', 'baidu').includes('baidu.com/s?wd=a%20b'), t.searchHref('a b', 'baidu'));
+check('带空格的 g 前缀不再当网址直开', p4.openUrl === '', JSON.stringify(p4));
+check('搜索 URL 固定拼必应且编码正确（忽略多余参数）', t.searchHref('a b') === 'https://www.bing.com/search?q=a%20b' && t.searchHref('x', 'baidu') === 'https://www.bing.com/search?q=x', t.searchHref('a b'));
 
 const cands = t.buildSearchCandidates();
 check('候选包含书签与工具', cands.some(c => c.kind === 'bookmark') && cands.some(c => c.kind === 'tool'), String(cands.length));
@@ -634,14 +633,10 @@ const wrapEl = new FakeEl('div');
 wrapEl.className = 'search-wrap';
 const clearEl = new FakeEl('button');
 clearEl.className = 'search-clear hidden';
-const badgeEl = new FakeEl('span');
-badgeEl.className = 'search-engine-badge hidden';
 wrapEl.appendChild(searchEl);
 wrapEl.appendChild(clearEl);
-wrapEl.appendChild(badgeEl);
 searchEl.className = 'search';
 searchEl.parentElement = wrapEl;
-t.syncEngineBadge();
 t.bindSearch(searchEl);
 const typeSearch = (v) => { searchEl.value = v; searchEl._listeners.input.forEach(fn => fn({ target: searchEl })); };
 const keySearch = (key) => {
@@ -651,11 +646,9 @@ const keySearch = (key) => {
 };
 const panelEl = document.getElementById('searchPanel');
 
-check('清空状态初始：引擎标签可见、清空按钮隐藏、wrap 标记 is-empty',
-  !badgeEl.classList.contains('hidden') && clearEl.classList.contains('hidden') && wrapEl.classList.contains('is-empty'));
+check('清空状态初始：清空按钮隐藏', clearEl.classList.contains('hidden'));
 typeSearch('A');
-check('输入内容后隐藏引擎标签、显示清空按钮',
-  badgeEl.classList.contains('hidden') && !clearEl.classList.contains('hidden') && !wrapEl.classList.contains('is-empty'));
+check('输入内容后显示清空按钮', !clearEl.classList.contains('hidden'));
 check('输入后打开面板并高亮第一条本地结果', t.searchState.open && t.searchState.rows[0].type === 'item' && t.searchState.active === 0,
   JSON.stringify(t.searchState.rows.map(r => r.type)));
 check('面板已显示且 aria-expanded=true', !panelEl.classList.contains('hidden') && searchEl.getAttribute('aria-expanded') === 'true');
@@ -674,18 +667,12 @@ keySearch('Enter');
 check('网址回车直接打开规范化网址', opened.length === before2 + 1 && opened.at(-1) === 'https://github.com/', JSON.stringify(opened.slice(-1)));
 
 typeSearch('g react');
-check('前缀 g 时底部搜索行用 Google', t.searchState.rows.at(-1).type === 'search' && t.searchState.rows.at(-1).engine === 'google');
+check('前缀 g 不再切引擎：底部搜索行仍为必应、关键词原样保留',
+  t.searchState.rows.at(-1).type === 'search' && t.searchState.rows.at(-1).url === 'https://www.bing.com/search?q=g%20react' && !('engine' in t.searchState.rows.at(-1)),
+  JSON.stringify(t.searchState.rows.at(-1)));
 const before3 = opened.length;
 keySearch('Enter');
-check('前缀 g 回车走 Google 搜索', opened.length === before3 + 1 && opened.at(-1) === 'https://www.google.com/search?q=react', JSON.stringify(opened.slice(-1)));
-
-typeSearch('g a');
-check('前缀 g 且有本地匹配时仍默认高亮搜索行',
-  t.searchState.rows.length > 1 && t.searchState.rows[0].type === 'item' && t.searchState.active === t.searchState.rows.length - 1,
-  JSON.stringify(t.searchState.rows.map(r => r.type)) + ' active=' + t.searchState.active);
-const before4 = opened.length;
-keySearch('Enter');
-check('前缀 g 且本地有匹配时回车仍走 Google', opened.length === before4 + 1 && opened.at(-1) === 'https://www.google.com/search?q=a', JSON.stringify(opened.slice(-1)));
+check('回车走必应搜索', opened.length === before3 + 1 && opened.at(-1) === 'https://www.bing.com/search?q=g%20react', JSON.stringify(opened.slice(-1)));
 
 typeSearch('com');
 check('多结果时默认高亮第一条', t.searchState.active === 0 && t.searchState.rows.length > 1, String(t.searchState.rows.length));
@@ -701,14 +688,15 @@ check('Esc 收起面板且不穿透', panelEl.classList.contains('hidden') && es
 check('Esc 收面板后仍在多选模式', document.body.classList.contains('multi-mode'));
 t.exitMultiMode();
 typeSearch('');
-check('清空输入后恢复显示默认引擎标签', !badgeEl.classList.contains('hidden') && clearEl.classList.contains('hidden') && wrapEl.classList.contains('is-empty'));
+check('清空输入后清空按钮隐藏、面板收起', clearEl.classList.contains('hidden') && panelEl.classList.contains('hidden'));
 
 // —— 选项页：chrome.storage.sync 设置读写与即时应用 ——
 check('manifest 声明 storage 权限与 options_ui',
   Array.isArray(manifest.permissions) && manifest.permissions.includes('storage')
   && manifest.options_ui && manifest.options_ui.page === 'options.html');
 check('选项页含全部配置项',
-  ['searchEngine', 'faviconCdn', 'toolSource', 'workFolder', 'privateFolder', 'toolcFolder'].every(id => new RegExp('id="' + id + '"').test(optionsHtml))
+  ['faviconCdn', 'toolSource', 'workFolder', 'privateFolder', 'toolcFolder'].every(id => new RegExp('id="' + id + '"').test(optionsHtml))
+  && !/searchEngine|默认搜索引擎|前缀/.test(optionsHtml + optionsJs)
   && !/id="recentDays"|最近添加/.test(optionsHtml));
 check('选项页工具文件夹也是下拉选择',
   ['workFolder', 'privateFolder', 'toolcFolder'].every(id => new RegExp('<select id="' + id + '"></select>').test(optionsHtml)));
@@ -735,9 +723,9 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
   const openedBefore = opened.length;
   byId.get('workSettings').click();
   check('点齿轮打开设置弹窗并聚焦第一个设置项',
-    !mask.classList.contains('hidden') && document.activeElement === byId.get('setSearchEngine'));
+    !mask.classList.contains('hidden') && document.activeElement === byId.get('setToolSource'));
   check('打开时按当前设置回填表单',
-    filed('setSearchEngine').value === t.settings.searchEngine
+    filed('setToolSource').value === t.settings.toolSource
     && filed('setWorkFolder').value === t.settings.workFolder
     && filed('setFaviconCdn').checked === !!t.settings.faviconCdn);
   {
@@ -775,7 +763,6 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
 
   // 合法保存：写 storage.sync、就地应用、关闭弹窗、归还焦点、Toast 提示
   const toastBefore = byId.get('toastStack').children.length;
-  filed('setSearchEngine').value = 'google';
   filed('setFaviconCdn').checked = true;
   filed('setToolSource').value = 'name';
   filed('setWorkFolder').value = '目录';
@@ -784,15 +771,13 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
   submitSettings();
   await tick(); await tick(); await tick();
   check('保存设置：写入 chrome.storage.sync 且只写一次干净对象',
-    JSON.stringify(syncValues) === JSON.stringify({ searchEngine: 'google', faviconCdn: true, workFolder: '目录', privateFolder: '其他书签', toolcFolder: '书签栏', toolSource: 'name' })
-    && !('recentDays' in syncValues),
+    JSON.stringify(syncValues) === JSON.stringify({ faviconCdn: true, workFolder: '目录', privateFolder: '其他书签', toolcFolder: '书签栏', toolSource: 'name' })
+    && !('recentDays' in syncValues) && !('searchEngine' in syncValues),
     JSON.stringify(syncValues));
   check('保存设置：就地更新 settings 并即时生效',
-    t.settings.searchEngine === 'google' && t.settings.faviconCdn === true
+    t.settings.faviconCdn === true && !('searchEngine' in t.settings)
     && t.settings.toolSource === 'name' && t.settings.workFolder === '目录'
     && t.settings.privateFolder === '其他书签' && t.settings.toolcFolder === '书签栏', JSON.stringify(t.settings));
-  check('保存设置后默认引擎标签即时更新为 Google',
-    byId.get('searchEngineBadge').textContent === 'Google', byId.get('searchEngineBadge').textContent);
   check('保存设置：弹窗关闭并归还焦点到齿轮',
     mask.classList.contains('hidden') && document.activeElement === byId.get('workSettings'));
   check('保存设置：弹出已保存 Toast',
@@ -802,34 +787,29 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
   // 再次打开：回填已保存值；恢复默认只回填表单，不写存储
   byId.get('workSettings').click();
   check('再次打开回填已保存值',
-    filed('setSearchEngine').value === 'google'
-    && filed('setFaviconCdn').checked === true && filed('setWorkFolder').value === '目录');
+    filed('setFaviconCdn').checked === true && filed('setWorkFolder').value === '目录');
   byId.get('setReset').click();
   check('恢复默认：只回填默认值到表单，不立即写存储',
-    filed('setSearchEngine').value === 'bing'
-    && filed('setFaviconCdn').checked === false && filed('setToolSource').value === 'auto'
+    filed('setFaviconCdn').checked === false && filed('setToolSource').value === 'auto'
     && filed('setWorkFolder').value === '工具A' && filed('setPrivateFolder').value === '工具B'
     && filed('setToolcFolder').value === '工具C'
-    && t.settings.searchEngine === 'google'
-    && syncValues.searchEngine === 'google');
+    && t.settings.faviconCdn === true
+    && syncValues.faviconCdn === true);
 
   // 保存默认值，恢复测试前置状态
   submitSettings();
   await tick(); await tick(); await tick();
   check('恢复默认后再保存：写回默认值并关闭弹窗',
-    mask.classList.contains('hidden') && t.settings.searchEngine === 'bing'
-    && t.settings.faviconCdn === false
+    mask.classList.contains('hidden') && t.settings.faviconCdn === false
     && JSON.stringify(syncValues) === JSON.stringify(t.SETTINGS_DEFAULTS), JSON.stringify(syncValues));
-  check('恢复默认后默认引擎标签恢复为 必应',
-    byId.get('searchEngineBadge').textContent === '必应', byId.get('searchEngineBadge').textContent);
 
   // 取消：不保存改动，关闭弹窗并归还焦点
   byId.get('workSettings').click();
-  filed('setSearchEngine').value = 'baidu';
+  filed('setFaviconCdn').checked = true;
   byId.get('setCancel').click();
   check('取消：不写入存储、关闭弹窗、归还焦点',
-    mask.classList.contains('hidden') && t.settings.searchEngine === 'bing'
-    && syncValues.searchEngine === 'bing' && document.activeElement === byId.get('workSettings'));
+    mask.classList.contains('hidden') && t.settings.faviconCdn === false
+    && syncValues.faviconCdn === false && document.activeElement === byId.get('workSettings'));
 
   // Esc 关闭弹窗（最上层）
   byId.get('workSettings').click();
@@ -877,34 +857,27 @@ check('退出逻辑：直接 location.replace 回到新标签页，不关闭标�
   check('滚轮测试后关闭设置弹窗', mask.classList.contains('hidden'));
 }
 
-const norm = t.normalizeSettings({ searchEngine: 'xxx', recentDays: '999', faviconCdn: 'yes', toolSource: 'bad', workFolder: '  ', privateFolder: '我的B' });
-check('非法设置回退默认，旧数据里的 recentDays 被忽略',
-  norm.searchEngine === 'bing' && norm.toolSource === 'auto' && !('recentDays' in norm)
+const norm = t.normalizeSettings({ searchEngine: 'google', recentDays: '999', faviconCdn: 'yes', toolSource: 'bad', workFolder: '  ', privateFolder: '我的B' });
+check('非法设置回退默认，旧数据里的 searchEngine / recentDays 被忽略',
+  !('searchEngine' in norm) && norm.toolSource === 'auto' && !('recentDays' in norm)
   && norm.workFolder === '工具A' && norm.privateFolder === '我的B' && norm.faviconCdn === false, JSON.stringify(norm));
 check('faviconCdn 只认显式 true', t.normalizeSettings({ faviconCdn: true }).faviconCdn === true && t.normalizeSettings({}).faviconCdn === false);
 
-syncValues.searchEngine = 'baidu';
+syncValues.searchEngine = 'google';
 syncValues.faviconCdn = true;
 syncValues.toolSource = 'name';
 syncValues.workFolder = '我的工作';
 const treeCallsBeforeChange = treeCalls;
-storageChangeListeners.forEach(fn => fn({ searchEngine: { newValue: 'baidu' } }, 'sync'));
+storageChangeListeners.forEach(fn => fn({ faviconCdn: { newValue: true } }, 'sync'));
 await tick(); await tick(); await tick();
 check('storage.onChanged 后设置即时生效',
-  t.settings.searchEngine === 'baidu'
-  && t.settings.faviconCdn === true
+  t.settings.faviconCdn === true && !('searchEngine' in t.settings)
   && t.settings.workFolder === '我的工作' && t.settings.toolSource === 'name', JSON.stringify(t.settings));
-check('storage.onChanged 同步默认引擎标签为 百度',
-  byId.get('searchEngineBadge').textContent === '百度', byId.get('searchEngineBadge').textContent);
-t.settings.searchEngine = 'duckduckgo';
-t.syncEngineBadge();
-check('引擎标签显示当前设置的完整引擎名 DuckDuckGo',
-  byId.get('searchEngineBadge').textContent === 'DuckDuckGo', byId.get('searchEngineBadge').textContent);
-t.settings.searchEngine = 'baidu';
-t.syncEngineBadge();
 check('设置变化会重绘书签列表（图标策略即时生效）', treeCalls === treeCallsBeforeChange + 1, String(treeCalls - treeCallsBeforeChange));
-check('默认搜索引擎按设置生效（无前缀走百度）', t.parseSearchQuery('hello').engine === 'baidu', t.parseSearchQuery('hello').engine);
-check('显式前缀仍优先于默认引擎', t.parseSearchQuery('g hello').engine === 'google');
+check('搜索始终固定必应（不受旧存储 searchEngine 影响）',
+  !('engine' in t.parseSearchQuery('hello')) && t.parseSearchQuery('g hello').keyword === 'g hello'
+  && t.searchHref('hello') === 'https://www.bing.com/search?q=hello',
+  JSON.stringify(t.parseSearchQuery('hello')));
 check('loadSettings 原地更新设置对象', (await t.loadSettings()) === t.settings);
 
 // —— 多选交互：Ctrl/⌘ 点击、Shift 连选、触屏常显操作按钮 ——

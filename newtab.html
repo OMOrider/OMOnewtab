@@ -16,7 +16,7 @@
           <div id="clock" class="clock">--:--:--</div>
           <div id="date" class="date"></div>
           <div class="search-anchor" id="anchorWork">
-            <div id="searchWrap" class="search-wrap is-empty">
+            <div id="searchWrap" class="search-wrap">
               <span class="search-icon" aria-hidden="true">
                 <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
               </span>
@@ -26,7 +26,6 @@
                      role="combobox" aria-label="搜索或打开网址"
                      aria-expanded="false" aria-controls="searchPanel"
                      aria-autocomplete="list">
-              <span id="searchEngineBadge" class="search-engine-badge hidden" aria-hidden="true"></span>
               <button id="searchClear" class="search-clear hidden" type="button" title="清空" aria-label="清空搜索">
                 <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
               </button>
@@ -158,19 +157,6 @@
       <h3 id="settingsTitle">设置</h3>
       <p id="settingsSub" class="settings-sub">修改后点保存立即应用，不需要刷新页面。</p>
       <form id="settingsForm" novalidate>
-        <section class="settings-group">
-          <h4>搜索</h4>
-          <div class="settings-row">
-            <label for="setSearchEngine">默认搜索引擎</label>
-            <select id="setSearchEngine">
-              <option value="bing">必应</option>
-              <option value="google">Google</option>
-              <option value="baidu">百度</option>
-              <option value="duckduckgo">DuckDuckGo</option>
-            </select>
-          </div>
-          <p class="settings-hint">仍可在搜索框用前缀临时切换：g=Google、bd=百度、bing=必应、ddg=DuckDuckGo。</p>
-        </section>
         <section class="settings-group">
           <h4>工具文件夹</h4>
           <div class="settings-row">

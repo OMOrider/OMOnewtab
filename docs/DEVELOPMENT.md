@@ -10,7 +10,7 @@ OMOnewtab/
 ├── newtab.html         # 页面骨架（四页：首页/工作页/收藏页/私人页 + 模态框 + 右键菜单 + 搜索面板）
 ├── newtab.js           # 页面入口：状态、渲染与交互（ES Module）
 ├── src/                # 拆分的配置与纯逻辑模块（ES Modules）
-│   ├── config.js       # 工具 / 搜索引擎 / 前缀 / CDN / 常量
+│   ├── config.js       # 工具 / 必应搜索地址 / CDN / 常量
 │   ├── settings.js     # 默认值、清洗、chrome.storage.sync 读取
 │   ├── utils.js        # el / esc / hostname / colorFor / normalizeUrl
 │   ├── toast.js        # 页内 Toast 与撤销

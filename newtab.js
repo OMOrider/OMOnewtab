@@ -4,9 +4,9 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261230-28';
+const BUILD = '20261230-29';
 
-import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINES, SEARCH_LIMIT } from './src/config.js';
+import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINE_NAME, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
 import { showToast } from './src/toast.js';
 import { settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings } from './src/settings.js';
@@ -155,7 +155,7 @@ function makeSearchRow(row, idx, terms) {
     sub.textContent = '直接访问';
   } else if (row.type === 'search') {
     ico.innerHTML = SVG.search;
-    title.textContent = '用 ' + SEARCH_ENGINES[row.engine].name + ' 搜索 “' + row.keyword + '”';
+    title.textContent = '用 ' + SEARCH_ENGINE_NAME + ' 搜索 “' + row.keyword + '”';
   } else {
     const img = document.createElement('img');
     img.className = 'search-ico-img';
@@ -209,19 +209,15 @@ function renderSearchPanel() {
       rankCandidates(buildSearchCandidates(), key).forEach(item => rows.push({ type: 'item', item: item }));
     }
     const kw = key || parsed.text;
-    rows.push({ type: 'search', engine: parsed.engine, keyword: kw, url: searchHref(kw, parsed.engine) });
+    rows.push({ type: 'search', keyword: kw, url: searchHref(kw) });
   }
   searchState.parsed = parsed;
   if (!rows.length) { hideSearchPanel(); return; }
-  // 默认高亮：打开网址行 > （显式前缀：底部搜索行） > 第一条本地结果 > 底部搜索行
+  // 默认高亮：打开网址行 > 第一条本地结果 > 底部必应搜索行
   let active = rows.findIndex(r => r.type === 'open');
   if (active < 0) {
-    if (parsed.prefixed) {
-      active = rows.length - 1;   // 用户明确输入了 g/bd/bing/ddg 前缀：默认走对应引擎搜索
-    } else {
-      active = rows.findIndex(r => r.type === 'item');
-      if (active < 0) active = rows.length - 1;
-    }
+    active = rows.findIndex(r => r.type === 'item');
+    if (active < 0) active = rows.length - 1;
   }
   searchState.rows = rows;
   searchState.active = active;
@@ -954,7 +950,6 @@ let settingsOpener = null;
 
 /** @param {any} s */
 function fillSettingsForm(s) {
-  el('setSearchEngine').value = s.searchEngine;
   el('setFaviconCdn').checked = !!s.faviconCdn;
   el('setToolSource').value = s.toolSource;
   fillFolderSelect('setWorkFolder', s.workFolder);
@@ -995,7 +990,7 @@ function openSettings() {
   fillSettingsForm(normalizeSettings(settings));
   setSettingsError('');
   el('settingsMask').classList.remove('hidden');
-  el('setSearchEngine').focus();
+  el('setToolSource').focus();
   loadTree().then(() => {
     if (!el('settingsMask').classList.contains('hidden')) refreshFolderSelects();
   });
@@ -1018,7 +1013,6 @@ function closeSettings() {
 function applySettings(next) {
   Object.assign(settings, normalizeSettings(next));
   searchIndexCache = null;
-  syncEngineBadge();
   renderWorkFolder();
   renderPrivateFolder();
   renderPrivateFolderC();
@@ -1036,7 +1030,6 @@ async function saveSettings() {
     return false;
   }
   const next = normalizeSettings({
-    searchEngine: el('setSearchEngine').value,
     faviconCdn: el('setFaviconCdn').checked === true,
     toolSource: el('setToolSource').value,
     workFolder: workFolder,
@@ -1444,29 +1437,13 @@ function setupPageNav() {
 }
 
 /* ---------- 事件绑定 ---------- */
-/* 空态默认引擎标签：显示当前设置里的默认搜索引擎名（纯本地文本，不联网）。
- * 首次 loadSettings 完成前标签保持隐藏，避免默认 Google/百度的用户先闪一下「必应」。 */
-let engineBadgeReady = false;
-function syncEngineBadge() {
-  const badge = el('searchEngineBadge');
-  if (!badge) return;
-  badge.textContent = (SEARCH_ENGINES[settings.searchEngine] || SEARCH_ENGINES.bing).name;
-  engineBadgeReady = true;
-  const input = el('search');
-  const empty = !input || input.value.length === 0;
-  badge.classList.toggle('hidden', !empty);
-}
-
 /* 搜索框：输入即时出命令面板（↑↓ 选择、Enter 打开、Esc 收起）+ 清空按钮 */
 function bindSearch(input) {
   const wrap = input.closest('.search-wrap');
   const clearBtn = wrap.querySelector('.search-clear');
-  const badge = wrap.querySelector('.search-engine-badge');
   const updateClear = () => {
     const empty = input.value.length === 0;
     clearBtn.classList.toggle('hidden', empty);
-    wrap.classList.toggle('is-empty', empty);
-    if (badge) badge.classList.toggle('hidden', !(empty && engineBadgeReady));
   };
   input.addEventListener('keydown', e => {
     if (e.isComposing) return;   // 输入法合成中不处理按键
@@ -1489,7 +1466,7 @@ function bindSearch(input) {
       const q = input.value.trim();
       if (!q) return;
       const parsed = parseSearchQuery(q);
-      window.open(parsed.openUrl || searchHref(parsed.keyword || parsed.text, parsed.engine), '_blank', 'noopener');
+      window.open(parsed.openUrl || searchHref(parsed.keyword || parsed.text), '_blank', 'noopener');
       return;
     }
     if (e.key === 'Escape') {
@@ -1796,7 +1773,6 @@ updateViewBtn();              // 启动时按记忆的模式更新切换按钮�
 setupPageNav();
 // 先读取设置（chrome.storage.sync），再按设置渲染各面板，避免先按默认值闪一下
 loadSettings().then(() => {
-  syncEngineBadge();
   renderWorkFolder();
   renderPrivateFolder();
   renderPrivateFolderC();       // 右侧栏：工具C
@@ -1808,7 +1784,6 @@ if (chrome.storage && chrome.storage.onChanged) {
     if (area !== 'sync') return;
     const before = JSON.stringify(settings);
     loadSettings().then(() => {
-      syncEngineBadge();
       // 本页刚保存过（已即时应用）或值没变：不重复重绘
       if (JSON.stringify(settings) === before) return;
       searchIndexCache = null;
@@ -1830,4 +1805,4 @@ console.log('[OMOnewtab] build', BUILD);
 
 
 /* 仅测试使用：tools/smoke.mjs 通过动态 import 读取这些内部引用 */
-export const __test = { BUILD, PAGES, currentPage, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, syncEngineBadge, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings };
+export const __test = { BUILD, PAGES, currentPage, viewMode, allBookmarks, rootChildren, fallbackToCdn, dragValid, countBookmarks, collectFolderChoices, enterMultiMode, exitMultiMode, toggleSelectAll, toggleSection, selectableIds, multiSel, renderTree, isRootId, sortFlatItems, setSortMode, updateClock, barToolFolders, resolveToolFolder, toolFolderHint, isNarrowMode, showToast, deleteNode, multiDelete, selectedEntries, expanded, loadExpanded, saveExpanded, EXPANDED_KEY, parseSearchQuery, searchHref, rankCandidates, buildSearchCandidates, renderSearchPanel, hideSearchPanel, searchState, bindSearch, activateSearchRow, settings, SETTINGS_DEFAULTS, normalizeSettings, loadSettings, handleRowSelect, selectRangeTo, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem, openModal, closeModal, showMenu, hideMenu, openSettings, closeSettings, saveSettings, fillSettingsForm, applySettings };

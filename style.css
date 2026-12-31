@@ -89,9 +89,6 @@ body {
   transition: border-color .15s, box-shadow .15s;
 }
 
-/* 空输入时右侧显示默认引擎标签：给标签留出空间，避免文字与标签重叠 */
-.search-wrap.is-empty .search { padding-right: 108px; }
-
 .search:hover {
   border-color: #cdd4de;   /* 悬停反馈：边框加深 */
   box-shadow: 0 4px 18px rgba(30, 50, 80, 0.08);
@@ -146,24 +143,6 @@ body {
 .search-clear:hover { background: rgba(0, 0, 0, 0.07); color: var(--text); }
 .search-clear:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; color: var(--primary); }
 .search-clear svg { width: 13px; height: 13px; }
-
-/* 空态默认引擎标签（非交互、纯本地文本；输入后隐藏、清空后恢复） */
-.search-engine-badge {
-  position: absolute;
-  right: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(24, 95, 165, 0.06);
-  color: var(--text-sub);
-  font-size: 12px;
-  line-height: 1.4;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-  pointer-events: none;
-  user-select: none;
-}
 
 /* ===== 命令面板（搜索框下拉：本地结果 + 底部网页搜索行） ===== */
 .search-panel {
@@ -896,22 +875,14 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 }
 .page-home .tool-head {
   flex: 0 0 auto;
-  max-width: 600px;
-  width: 100%;
-  margin: 12px auto 10px;
-  padding: 0 16px;
-  justify-content: flex-start;   /* 与搜索框 / 工具列表共用 600px 轴线，标题左对齐 */
 }
-/* 工作工具列表：保持单列（用户偏好），与搜索框共用 600px 轴线；随列高收缩，超出时滚动 */
+/* 工作工具列表：保持单列（用户偏好），沿用 .tool-list 的 420px 居中布局；随列高收缩，超出时滚动 */
 .page-home #workTools {
   flex: 1 1 auto;
   min-height: 0;
-  width: 100%;
-  max-width: 600px;
-  margin: 0 auto;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 4px 4px 4px 4px;   /* 留出焦点环空间；左 4 + 行内 12 = 标题 16 对齐 */
+  padding-right: 4px;
   scrollbar-width: thin;
   scrollbar-color: rgba(24, 95, 165, 0.3) transparent;
 }
@@ -1278,7 +1249,6 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 /* ===== 响应式：矮窗口（1080p 开了缩放、或窗口拉矮时） ===== */
 @media (max-height: 820px) {
   .tool-item { padding: 5px 12px; }
-  .page-home .tool-head { margin: 6px auto 8px; }
   .tool-tile { width: 34px; height: 34px; border-radius: 10px; font-size: 16px; }
   .tool-tile.tile-img img { width: 20px; height: 20px; }
   .tool-head { margin: 6px 4px 8px; }
@@ -1288,7 +1258,6 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
 
 @media (max-height: 640px) {
   .tool-item { padding: 3px 12px; }
-  .page-home .tool-head { margin: 2px auto 6px; }
   .tool-tile { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; }
   .tool-head { margin: 2px 4px 6px; }
   .date { font-size: 14px; }

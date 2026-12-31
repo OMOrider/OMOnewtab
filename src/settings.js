@@ -1,9 +1,7 @@
 /* 可配置项：默认值、值清洗与 chrome.storage.sync 读取。页面通过 loadSettings 原地更新 settings。 */
-import { SEARCH_ENGINES } from './config.js';
 
 /**
  * @typedef {{
- *   searchEngine: string,
  *   faviconCdn: boolean,
  *   workFolder: string,
  *   privateFolder: string,
@@ -13,7 +11,6 @@ import { SEARCH_ENGINES } from './config.js';
  */
 
 /* ---------- 可配置项（由选项页写入 chrome.storage.sync，这里保留默认值） ----------
- * searchEngine   默认搜索引擎：bing / google / baidu / duckduckgo（搜索框前缀仍可临时切换）
  * faviconCdn     在线图标补全：本地缓存取不到图标时，是否允许向 cravatar.cn / icon.horse
  *                发送书签域名来补全图标；默认 false（只显示首字母占位，不外发域名）
  * workFolder     工作页自动同步的收藏夹名称（在浏览器收藏夹里建同名文件夹放常用工具；
@@ -27,7 +24,6 @@ import { SEARCH_ENGINES } from './config.js';
  *                位置兜底只看「书签栏」（书签栏 id '1'）的直接子文件夹，并按显示顺序。 */
 /** @type {Settings} */
 export const SETTINGS_DEFAULTS = {
-  searchEngine: 'bing',
   faviconCdn: false,
   workFolder: '工具A',
   privateFolder: '工具B',
@@ -46,7 +42,6 @@ export function normalizeSettings(raw) {
   const s = Object.assign({}, SETTINGS_DEFAULTS, raw || {});
   /** @type {Partial<Settings>} */
   const out = {};
-  out.searchEngine = SEARCH_ENGINES[s.searchEngine] ? s.searchEngine : SETTINGS_DEFAULTS.searchEngine;
   out.faviconCdn = s.faviconCdn === true;   // 只认显式 true；缺省/非法一律关闭（隐私优先）
   out.workFolder = String(s.workFolder || '').trim() || SETTINGS_DEFAULTS.workFolder;
   out.privateFolder = String(s.privateFolder || '').trim() || SETTINGS_DEFAULTS.privateFolder;

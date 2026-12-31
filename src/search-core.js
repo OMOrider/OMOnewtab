@@ -1,6 +1,5 @@
-/* 搜索解析与排序的纯逻辑（前缀切换引擎、网址识别、多词 AND 评分、关键词高亮）。 */
-import { SEARCH_ENGINES, SEARCH_PREFIXES, SEARCH_LIMIT } from './config.js';
-import { settings } from './settings.js';
+/* 搜索解析与排序的纯逻辑（网址识别、必应搜索 URL、多词 AND 评分、关键词高亮）。 */
+import { SEARCH_URL, SEARCH_LIMIT } from './config.js';
 
 /**
  * 输入像网址时返回规范化 href，否则返回空串。
@@ -19,38 +18,25 @@ export function urlLikeHref(input) {
 }
 
 /**
- * 拼接搜索引擎 URL（未知引擎回退必应）。
+ * 拼接必应搜索 URL。
  * @param {string} keyword
- * @param {string} [engine]
  * @returns {string}
  */
-export function searchHref(keyword, engine) {
-  const e = SEARCH_ENGINES[engine] || SEARCH_ENGINES.bing;
-  return e.url(String(keyword || '').trim());
+export function searchHref(keyword) {
+  return SEARCH_URL + encodeURIComponent(String(keyword || '').trim());
 }
 
 /**
- * 解析输入：前缀切换引擎；带前缀时不把后半段当网址直接打开。
+ * 解析输入：识别网址，其余文本按关键词搜索（固定必应，没有引擎前缀）。
  * @param {string | null | undefined} raw
- * @returns {{ text: string, engine: string, keyword: string, prefixed: boolean, openUrl: string }}
+ * @returns {{ text: string, keyword: string, openUrl: string }}
  */
 export function parseSearchQuery(raw) {
   const text = String(raw == null ? '' : raw).trim();
-  let engine = settings.searchEngine;
-  let keyword = text;
-  let prefixed = false;
-  const m = text.match(/^(g|google|bd|baidu|bing|ddg|duckduckgo)\s+([\s\S]+)$/i);
-  if (m) {
-    engine = SEARCH_PREFIXES[m[1].toLowerCase()];
-    keyword = m[2].trim();
-    prefixed = true;
-  }
   return {
     text: text,
-    engine: engine,
-    keyword: keyword,
-    prefixed: prefixed,
-    openUrl: prefixed ? '' : urlLikeHref(text)
+    keyword: text,
+    openUrl: urlLikeHref(text)
   };
 }
 

@@ -4,14 +4,12 @@
  * ============================================================ */
 
 const DEFAULTS = {
-  searchEngine: 'bing',
   faviconCdn: false,
   workFolder: '工具A',
   privateFolder: '工具B',
   toolcFolder: '工具C',
   toolSource: 'auto'
 };
-const ENGINES = ['bing', 'google', 'baidu', 'duckduckgo'];
 const SOURCES = ['auto', 'name', 'position'];
 let folderChoices = [];   // 来自 chrome.bookmarks.getTree 的可选工具文件夹（按标题去重）
 
@@ -22,7 +20,6 @@ function $(id) { return document.getElementById(id); }
 function normalize(raw) {
   const s = Object.assign({}, DEFAULTS, raw || {});
   const out = {};
-  out.searchEngine = ENGINES.indexOf(s.searchEngine) >= 0 ? s.searchEngine : DEFAULTS.searchEngine;
   out.faviconCdn = s.faviconCdn === true;
   out.workFolder = String(s.workFolder || '').trim() || DEFAULTS.workFolder;
   out.privateFolder = String(s.privateFolder || '').trim() || DEFAULTS.privateFolder;
@@ -32,7 +29,6 @@ function normalize(raw) {
 }
 
 function fill(s) {
-  $('searchEngine').value = s.searchEngine;
   $('faviconCdn').checked = !!s.faviconCdn;
   $('toolSource').value = s.toolSource;
   fillFolderSelect('workFolder', s.workFolder);
@@ -122,7 +118,6 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const s = normalize({
-      searchEngine: $('searchEngine').value,
       faviconCdn: $('faviconCdn').checked,
       toolSource: $('toolSource').value,
       workFolder: $('workFolder').value,

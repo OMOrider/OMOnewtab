@@ -1,4 +1,4 @@
-/* 静态配置：固定工具、搜索引擎、图标 CDN 与提示时长；不含页面状态。 */
+/* 静态配置：固定工具、必应搜索地址、图标 CDN 与提示时长；不含页面状态。 */
 
 export const TOAST_MS = 4000;
 export const TOAST_UNDO_MS = 6000;
@@ -16,20 +16,9 @@ export const WORK_TOOLS = [
   { name: '翻译',     url: 'https://fanyi.baidu.com',      color: '#854F0B' }
 ];
 
-/* 搜索引擎：默认必应；可用前缀临时切换（前缀后必须跟空格） */
-/* 搜索引擎：默认必应；可用前缀临时切换（前缀后必须跟空格） */
-export const SEARCH_ENGINES = {
-  bing:       { name: '必应',       url: q => 'https://www.bing.com/search?q=' + encodeURIComponent(q) },
-  google:     { name: 'Google',     url: q => 'https://www.google.com/search?q=' + encodeURIComponent(q) },
-  baidu:      { name: '百度',       url: q => 'https://www.baidu.com/s?wd=' + encodeURIComponent(q) },
-  duckduckgo: { name: 'DuckDuckGo', url: q => 'https://duckduckgo.com/?q=' + encodeURIComponent(q) }
-};
-export const SEARCH_PREFIXES = {
-  g: 'google', google: 'google',
-  bd: 'baidu', baidu: 'baidu',
-  bing: 'bing',
-  ddg: 'duckduckgo', duckduckgo: 'duckduckgo'
-};
+/* 搜索：固定使用必应（不提供多引擎与前缀切换） */
+export const SEARCH_ENGINE_NAME = '必应';
+export const SEARCH_URL = 'https://www.bing.com/search?q=';
 export const SEARCH_LIMIT = 8;   // 本地结果最多展示条数（底部网页搜索行固定保留）
 
 /* 在线图标依次尝试的 CDN：国内优先，再海外（默认关闭，仅设置 faviconCdn=true 时使用） */
@@ -38,4 +27,3 @@ export const ICON_CDNS = [
   d => 'https://cravatar.cn/favicon/api/index.php?url=' + encodeURIComponent(d),
   d => 'https://icon.horse/icon/' + encodeURIComponent(d)
 ];
-
