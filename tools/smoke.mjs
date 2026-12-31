@@ -260,6 +260,9 @@ check('工作页（第二页）是便签洞洞板：入口、空态、编辑弹�
   && /#workNoteText\s*\{[^}]*font-family:\s*var\(--font-system\)/.test(css)
   && /\.work-title, \.work-sub, \.work-count, \.work-tip/.test(css)
   && /\.work-board-empty/.test(css)
+  && /<button id="btnAddWorkNote" class="add-note-stub" type="button" title="新建便签" aria-label="新建便签">\s*<span class="add-stub-tape"[^>]*><\/span>[\s\S]*?class="add-stub-plus"[\s\S]*?写一张便签/.test(html)
+  && /\.add-note-stub\s*\{[^}]*border-radius:\s*4px 4px 7px 5px[^}]*transform:\s*rotate\(-2\.6deg\)/.test(css)
+  && /\.add-stub-tape\s*\{[^}]*top:\s*-7px/.test(css)
   && /@media \(max-width: 880px\)[\s\S]*?\.page-work \.page-inner\s*\{[^}]*height:\s*auto/.test(css));
 check('工作页便签只写入 chrome.storage.local，不新增权限也不走 sync',
   /WORK_BOARD_STORAGE_KEY = 'omo_work_board'/.test(code)
