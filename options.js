@@ -9,7 +9,8 @@ const DEFAULTS = {
   workFolder: '工具A',
   surfaceFolder: '工具B',
   innerFolder: '工具C',
-  toolSource: 'auto'
+  toolSource: 'auto',
+  ngaTitleWriteBack: false
 };
 const SOURCES = ['auto', 'name', 'position'];
 let folderChoices = [];   // 来自 chrome.bookmarks.getTree 的可选工具文件夹（按标题去重）
@@ -27,12 +28,14 @@ function normalize(raw) {
   out.surfaceFolder = String(s.surfaceFolder || '').trim() || DEFAULTS.surfaceFolder;
   out.innerFolder = String(s.innerFolder || '').trim() || DEFAULTS.innerFolder;
   out.toolSource = SOURCES.indexOf(s.toolSource) >= 0 ? s.toolSource : DEFAULTS.toolSource;
+  out.ngaTitleWriteBack = s.ngaTitleWriteBack === true;
   return out;
 }
 
 function fill(s) {
   $('faviconCdn').checked = !!s.faviconCdn;
   $('searchBookmarks').checked = s.searchBookmarks !== false;
+  $('ngaTitleWriteBack').checked = s.ngaTitleWriteBack === true;
   $('toolSource').value = s.toolSource;
   fillFolderSelect('workFolder', s.workFolder);
   fillFolderSelect('surfaceFolder', s.surfaceFolder);
@@ -121,8 +124,9 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const s = normalize({
-      faviconCdn: $('faviconCdn').checked,
-      searchBookmarks: $('searchBookmarks').checked,
+  faviconCdn: $('faviconCdn').checked,
+  searchBookmarks: $('searchBookmarks').checked,
+  ngaTitleWriteBack: $('ngaTitleWriteBack').checked,
       toolSource: $('toolSource').value,
       workFolder: $('workFolder').value,
       surfaceFolder: $('surfaceFolder').value,

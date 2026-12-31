@@ -20,5 +20,11 @@
     "bookmarks",
     "favicon",
     "storage"
+  ],
+  "host_permissions": [
+    "https://bbs.nga.cn/*",
+    "https://ngabbs.com/*",
+    "https://bbs.ngacn.cc/*",
+    "https://nga.178.com/*"
   ]
 }

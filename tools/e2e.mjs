@@ -159,16 +159,32 @@ const STUB = `
     fire(L.storage, [{}, 'sync']);
   };
   // 模拟另一个标签页写入 chrome.storage.local 并触发 onChanged
-  window.__setLocal = function (key, value) {
-    let saved = {};
-    try { saved = JSON.parse(localStorage.getItem('omo_stub_local') || '{}'); } catch (e) {}
-    const oldValue = saved[key];
-    saved[key] = value;
-    localStorage.setItem('omo_stub_local', JSON.stringify(saved));
-    fire(L.storage, [{ [key]: { oldValue, newValue: value } }, 'local']);
-  };
+window.__setLocal = function (key, value) {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('omo_stub_local') || '{}'); } catch (e) {}
+  const oldValue = saved[key];
+  saved[key] = value;
+  localStorage.setItem('omo_stub_local', JSON.stringify(saved));
+  fire(L.storage, [{ [key]: { oldValue, newValue: value } }, 'local']);
+};
 
-  try { window.chrome = Object.assign(window.chrome || {}, chromeStub); }
+// NGA 标题补全测试桩：只拦截 bbs.nga.cn/read.php 的请求，其余交给原生 fetch
+window.__ngaFetches = [];
+window.__ngaFetchFail = false;
+const nativeFetch = window.fetch.bind(window);
+window.fetch = function (input, init) {
+  const url = typeof input === 'string' ? input : (input && input.url) || '';
+  if (/bbs\\.nga\\.cn\\/read\\.php/.test(url)) {
+    window.__ngaFetches.push({ url: url, credentials: init && init.credentials });
+    if (window.__ngaFetchFail) return Promise.resolve({ ok: false, status: 403, arrayBuffer: function () { return Promise.resolve(new ArrayBuffer(0)); } });
+    const html = '<!doctype html><html><head><title>&#22791;&#32771;&#35752;&#35770; - NGA&#29609;&#23478;&#31038;&#21306;</title></head><body>ok</body></html>';
+    const bytes = new TextEncoder().encode(html).buffer;
+    return Promise.resolve({ ok: true, status: 200, arrayBuffer: function () { return Promise.resolve(bytes); } });
+  }
+  return nativeFetch(input, init);
+};
+
+try { window.chrome = Object.assign(window.chrome || {}, chromeStub); }
   catch (e) { Object.assign(window.chrome, chromeStub); }
 })();
 `;
@@ -445,9 +461,9 @@ try {
   check('设置按钮全局固定右上角（36px 热区、挂在 body 上、position: fixed）', settingsBtn.exists && settingsBtn.visible && settingsBtn.title === '设置' && settingsBtn.aria === '打开设置' && settingsBtn.global && settingsBtn.position === 'fixed' && settingsBtn.rightGap >= 0 && settingsBtn.rightGap <= 40 && settingsBtn.top <= 40 && settingsBtn.w === 36 && settingsBtn.h === 36, JSON.stringify(settingsBtn));
   await ev(`document.getElementById('workSettings').focus(); document.getElementById('workSettings').click()`);
   await sleep(200);
-  const modalOpen = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), role: document.querySelector('#settingsMask .modal').getAttribute('role'), ariaModal: document.querySelector('#settingsMask .modal').getAttribute('aria-modal'), labeled: document.querySelector('#settingsMask .modal').getAttribute('aria-labelledby'), active: document.activeElement && document.activeElement.id, optionsOpened: window.__optionsOpened, hasEngine: !!document.getElementById('setSearchEngine'), hasRecent: !!document.getElementById('setRecentDays'), searchBookmarks: document.getElementById('setSearchBookmarks').checked, cdn: document.getElementById('setFaviconCdn').checked, workFolder: document.getElementById('setWorkFolder').value, rect: (() => { const r = document.querySelector('#settingsMask .modal').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), visible: r.height > 0 && r.width > 0 }; })() })`));
+  const modalOpen = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), role: document.querySelector('#settingsMask .modal').getAttribute('role'), ariaModal: document.querySelector('#settingsMask .modal').getAttribute('aria-modal'), labeled: document.querySelector('#settingsMask .modal').getAttribute('aria-labelledby'), active: document.activeElement && document.activeElement.id, optionsOpened: window.__optionsOpened, hasEngine: !!document.getElementById('setSearchEngine'), hasRecent: !!document.getElementById('setRecentDays'), searchBookmarks: document.getElementById('setSearchBookmarks').checked, cdn: document.getElementById('setFaviconCdn').checked, ngaWriteBack: document.getElementById('setNgaTitleWriteBack').checked, workFolder: document.getElementById('setWorkFolder').value, rect: (() => { const r = document.querySelector('#settingsMask .modal').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), visible: r.height > 0 && r.width > 0 }; })() })`));
   check('点齿轮打开页内设置弹窗（不跳选项页、不打开新标签）', !modalOpen.hidden && modalOpen.role === 'dialog' && modalOpen.ariaModal === 'true' && modalOpen.labeled === 'settingsTitle' && modalOpen.optionsOpened === 0 && modalOpen.rect.visible, JSON.stringify(modalOpen));
-  check('设置弹窗自动聚焦首项且按当前设置回填（默认搜索引擎与最近添加天数设置已移除）', modalOpen.active === 'setSearchBookmarks' && modalOpen.hasEngine === false && modalOpen.hasRecent === false && modalOpen.searchBookmarks === true && modalOpen.cdn === false && modalOpen.workFolder === '工具A', JSON.stringify(modalOpen));
+  check('设置弹窗自动聚焦首项且按当前设置回填（默认搜索引擎与最近添加天数设置已移除；NGA 写回默认关闭）', modalOpen.active === 'setSearchBookmarks' && modalOpen.hasEngine === false && modalOpen.hasRecent === false && modalOpen.searchBookmarks === true && modalOpen.cdn === false && modalOpen.ngaWriteBack === false && modalOpen.workFolder === '工具A', JSON.stringify(modalOpen));
   const settingsFonts = JSON.parse(await ev(`JSON.stringify({ title: getComputedStyle(document.querySelector('#settingsTitle')).fontFamily, label: getComputedStyle(document.querySelector('.settings-row label')).fontFamily, check: getComputedStyle(document.querySelector('.settings-check span')).fontFamily, source: getComputedStyle(document.getElementById('setToolSource')).fontFamily, folder: getComputedStyle(document.getElementById('setWorkFolder')).fontFamily })`));
   check('设置弹窗：标题 / 标签 / 复选框 / 来源策略用 Sarasa UI SC，文件夹下拉数据用系统字体', /Sarasa UI SC/.test(settingsFonts.title) && /Sarasa UI SC/.test(settingsFonts.label) && /Sarasa UI SC/.test(settingsFonts.check) && /Sarasa UI SC/.test(settingsFonts.source) && !/Sarasa UI SC/.test(settingsFonts.folder), JSON.stringify(settingsFonts));
   const folderSelects = JSON.parse(await ev(`JSON.stringify(['setWorkFolder', 'setSurfaceFolder', 'setInnerFolder'].map(id => { const s = document.getElementById(id); return { id, tag: s.tagName, value: s.value, options: [...s.options].map(o => ({ v: o.value, t: o.textContent })) }; }))`));
@@ -468,26 +484,26 @@ try {
   check('设置弹窗校验空文件夹名：留在弹窗、聚焦对应输入框、不写存储', !modalEmpty.hidden && modalEmpty.status.includes('工具文件夹名不能为空') && modalEmpty.sets === 0 && modalEmpty.active === 'setWorkFolder', JSON.stringify(modalEmpty));
 
   // 合法保存：页内即时应用（不刷新）、关闭弹窗、焦点归还齿轮、Toast 提示
-  await ev(`window.__modalMarker = 'kept'; document.getElementById('setSearchBookmarks').checked = false; document.getElementById('setFaviconCdn').checked = true; document.getElementById('setToolSource').value = 'auto'; document.getElementById('setWorkFolder').value = '资料夹'; document.getElementById('setSurfaceFolder').value = '其他书签'; document.getElementById('setInnerFolder').value = '书签栏'; document.getElementById('setSave').click()`);
+  await ev(`window.__modalMarker = 'kept'; document.getElementById('setSearchBookmarks').checked = false; document.getElementById('setFaviconCdn').checked = true; document.getElementById('setNgaTitleWriteBack').checked = true; document.getElementById('setToolSource').value = 'auto'; document.getElementById('setWorkFolder').value = '资料夹'; document.getElementById('setSurfaceFolder').value = '其他书签'; document.getElementById('setInnerFolder').value = '书签栏'; document.getElementById('setSave').click()`);
   await sleep(700);
   const modalSaved = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), marker: window.__modalMarker, sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')), active: document.activeElement && document.activeElement.id, toast: [...document.querySelectorAll('#toastStack .toast-text')].map(n => n.textContent).join('|') })`));
-  check('设置弹窗保存：下拉选择的文件夹（表/里模式独立设置）与搜索开关生效、页内不刷新、关闭弹窗并归还焦点到齿轮', modalSaved.hidden && modalSaved.marker === 'kept' && modalSaved.sets === 1 && modalSaved.raw.searchBookmarks === false && modalSaved.raw.faviconCdn === true && modalSaved.raw.workFolder === '资料夹' && modalSaved.raw.surfaceFolder === '其他书签' && modalSaved.raw.innerFolder === '书签栏' && !('privateFolder' in modalSaved.raw) && !('toolcFolder' in modalSaved.raw) && !('recentDays' in modalSaved.raw) && !('searchEngine' in modalSaved.raw) && modalSaved.active === 'workSettings', JSON.stringify(modalSaved));
+  check('设置弹窗保存：下拉选择的文件夹（表/里模式独立设置）、搜索开关与 NGA 写回开关生效、页内不刷新、关闭弹窗并归还焦点到齿轮', modalSaved.hidden && modalSaved.marker === 'kept' && modalSaved.sets === 1 && modalSaved.raw.searchBookmarks === false && modalSaved.raw.faviconCdn === true && modalSaved.raw.ngaTitleWriteBack === true && modalSaved.raw.workFolder === '资料夹' && modalSaved.raw.surfaceFolder === '其他书签' && modalSaved.raw.innerFolder === '书签栏' && !('privateFolder' in modalSaved.raw) && !('toolcFolder' in modalSaved.raw) && !('recentDays' in modalSaved.raw) && !('searchEngine' in modalSaved.raw) && modalSaved.active === 'workSettings', JSON.stringify(modalSaved));
   check('设置保存后弹出 Toast 提示', modalSaved.toast.includes('设置已保存'), modalSaved.toast);
 
   // 再次打开回填已保存值；恢复默认仅回填表单，不立即写存储
   await ev(`document.getElementById('workSettings').click()`);
   await sleep(200);
-  const modalReopen = JSON.parse(await ev(`JSON.stringify({ bookmarks: document.getElementById('setSearchBookmarks').checked, cdn: document.getElementById('setFaviconCdn').checked, source: document.getElementById('setToolSource').value, work: document.getElementById('setWorkFolder').value })`));
-  check('设置弹窗再次打开回填已保存值（含搜索开关与所选文件夹）', modalReopen.bookmarks === false && modalReopen.cdn === true && modalReopen.source === 'auto' && modalReopen.work === '资料夹', JSON.stringify(modalReopen));
+  const modalReopen = JSON.parse(await ev(`JSON.stringify({ bookmarks: document.getElementById('setSearchBookmarks').checked, cdn: document.getElementById('setFaviconCdn').checked, ngaWriteBack: document.getElementById('setNgaTitleWriteBack').checked, source: document.getElementById('setToolSource').value, work: document.getElementById('setWorkFolder').value })`));
+  check('设置弹窗再次打开回填已保存值（含搜索开关、NGA 写回开关与所选文件夹）', modalReopen.bookmarks === false && modalReopen.cdn === true && modalReopen.ngaWriteBack === true && modalReopen.source === 'auto' && modalReopen.work === '资料夹', JSON.stringify(modalReopen));
   await ev(`document.getElementById('setReset').click()`);
   await sleep(150);
-  const afterReset = JSON.parse(await ev(`JSON.stringify({ bookmarks: document.getElementById('setSearchBookmarks').checked, cdn: document.getElementById('setFaviconCdn').checked, sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
-  check('设置弹窗「恢复默认」只回填表单、不立即写存储', afterReset.bookmarks === true && afterReset.cdn === false && afterReset.sets === 1 && afterReset.raw.searchBookmarks === false && afterReset.raw.faviconCdn === true, JSON.stringify(afterReset));
+  const afterReset = JSON.parse(await ev(`JSON.stringify({ bookmarks: document.getElementById('setSearchBookmarks').checked, cdn: document.getElementById('setFaviconCdn').checked, ngaWriteBack: document.getElementById('setNgaTitleWriteBack').checked, sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
+  check('设置弹窗「恢复默认」只回填表单、不立即写存储（NGA 写回开关恢复关闭）', afterReset.bookmarks === true && afterReset.cdn === false && afterReset.ngaWriteBack === false && afterReset.sets === 1 && afterReset.raw.searchBookmarks === false && afterReset.raw.faviconCdn === true, JSON.stringify(afterReset));
   // 保存默认值，恢复后续测试（选项页默认值）的前置条件
   await ev(`document.getElementById('setSave').click()`);
   await sleep(700);
   const modalDefaultsSaved = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')), active: document.activeElement && document.activeElement.id })`));
-  check('设置弹窗保存默认值：写回默认并关闭、恢复测试前置状态（含表/里模式默认文件夹，无旧私人页字段）', modalDefaultsSaved.hidden && modalDefaultsSaved.sets === 2 && !('recentDays' in modalDefaultsSaved.raw) && !('searchEngine' in modalDefaultsSaved.raw) && !('privateFolder' in modalDefaultsSaved.raw) && !('toolcFolder' in modalDefaultsSaved.raw) && modalDefaultsSaved.raw.searchBookmarks === true && modalDefaultsSaved.raw.faviconCdn === false && modalDefaultsSaved.raw.toolSource === 'auto' && modalDefaultsSaved.raw.surfaceFolder === '工具B' && modalDefaultsSaved.raw.innerFolder === '工具C' && modalDefaultsSaved.active === 'workSettings', JSON.stringify(modalDefaultsSaved));
+  check('设置弹窗保存默认值：写回默认并关闭、恢复测试前置状态（含表/里模式默认文件夹、NGA 写回关闭，无旧私人页字段）', modalDefaultsSaved.hidden && modalDefaultsSaved.sets === 2 && !('recentDays' in modalDefaultsSaved.raw) && !('searchEngine' in modalDefaultsSaved.raw) && !('privateFolder' in modalDefaultsSaved.raw) && !('toolcFolder' in modalDefaultsSaved.raw) && modalDefaultsSaved.raw.searchBookmarks === true && modalDefaultsSaved.raw.faviconCdn === false && modalDefaultsSaved.raw.ngaTitleWriteBack === false && modalDefaultsSaved.raw.toolSource === 'auto' && modalDefaultsSaved.raw.surfaceFolder === '工具B' && modalDefaultsSaved.raw.innerFolder === '工具C' && modalDefaultsSaved.active === 'workSettings', JSON.stringify(modalDefaultsSaved));
 
   // 取消不保存 / Esc 关闭 / 点遮罩关闭 / Tab 焦点陷阱
   await ev(`document.getElementById('workSettings').click()`);
@@ -1145,6 +1161,33 @@ try {
   check('另一个标签页切换回表模式时当前页跟随更新（storage.onChanged，小圆点恢复空心）', crossTabMode.mode === 'surface' && crossTabMode.title === '资料夹' && crossTabMode.names.includes('Inner') && crossTabMode.pressed === 'false' && crossTabMode.stored === 'surface', JSON.stringify(crossTabMode));
   await ev(`window.__setSync({ surfaceFolder: '工具B', innerFolder: '工具C' })`);
   await sleep(350);
+  // NGA 标题补全：离线 tid → 在线取真实标题并缓存；写回浏览器书签为可选开关
+  await ev(`window.__setSync({ ngaTitleWriteBack: false })`);
+  await sleep(350);
+  await ev(`chrome.bookmarks.create({ parentId: '1', title: '工作簿', url: 'https://bbs.nga.cn/read.php?tid=48137281&page=2' })`);
+  await sleep(700);
+  const ngaBefore = JSON.parse(await ev(`(() => { const row = [...document.querySelectorAll('#bookmarkList .bm-row')].find(r => (r.dataset.url || '').includes('tid=48137281')); return JSON.stringify({ found: !!row, title: row && row.querySelector('.bm-title') && row.querySelector('.bm-title').textContent, domain: row && row.querySelector('.bm-domain') && row.querySelector('.bm-domain').textContent, btnHidden: document.getElementById('btnNgaTitles').classList.contains('hidden'), btnText: document.getElementById('btnNgaTitles').textContent }); })()`));
+  check('NGA 书签标题为「工作簿」时，离线显示 tid/页码用于区分，并出现补全按钮', ngaBefore.found && ngaBefore.title === '工作簿' && ngaBefore.domain === 'NGA · tid 48137281 · 第 2 页' && !ngaBefore.btnHidden && ngaBefore.btnText === '补全 NGA 标题', JSON.stringify(ngaBefore));
+  await ev(`document.getElementById('btnNgaTitles').click()`);
+  await sleep(800);
+  const ngaAfter = JSON.parse(await ev(`(() => { const row = [...document.querySelectorAll('#bookmarkList .bm-row')].find(r => (r.dataset.url || '').includes('tid=48137281')); const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}'); return JSON.stringify({ title: row && row.querySelector('.bm-title') && row.querySelector('.bm-title').textContent, domain: row && row.querySelector('.bm-domain') && row.querySelector('.bm-domain').textContent, tip: row && row.querySelector('.bm-title') && row.querySelector('.bm-title').title, cache: raw.omo_nga_titles && raw.omo_nga_titles['48137281'] && raw.omo_nga_titles['48137281'].title, fetches: window.__ngaFetches.slice(), writeBack: JSON.parse(localStorage.getItem('omo_stub_sync') || '{}').ngaTitleWriteBack }); })()`));
+  check('点「补全 NGA 标题」：带登录会话请求 bbs.nga.cn 取回真实标题、写入本机缓存并替换列表显示；默认不改写书签标题', ngaAfter.title === '备考讨论' && ngaAfter.domain === 'NGA · tid 48137281 · 第 2 页' && /原书签标题：工作簿/.test(ngaAfter.tip) && ngaAfter.cache === '备考讨论' && ngaAfter.fetches.length === 1 && ngaAfter.fetches[0].url.includes('tid=48137281') && ngaAfter.fetches[0].credentials === 'include' && ngaAfter.writeBack === false, JSON.stringify(ngaAfter));
+  await ev(`window.__setSync({ ngaTitleWriteBack: true })`);
+  await sleep(350);
+  await ev(`chrome.bookmarks.create({ parentId: '1', title: '工作簿', url: 'https://bbs.nga.cn/read.php?tid=999' })`);
+  await sleep(700);
+  await ev(`document.getElementById('btnNgaTitles').click()`);
+  await sleep(1000);
+  const ngaWriteBack = JSON.parse(await ev(`(() => { const row = [...document.querySelectorAll('#bookmarkList .bm-row')].find(r => (r.dataset.url || '').includes('tid=999')); const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}'); return JSON.stringify({ title: row && row.querySelector('.bm-title') && row.querySelector('.bm-title').textContent, domain: row && row.querySelector('.bm-domain') && row.querySelector('.bm-domain').textContent, cache: raw.omo_nga_titles && raw.omo_nga_titles['999'] && raw.omo_nga_titles['999'].title, fetches: window.__ngaFetches.length }); })()`));
+  check('开启「补全 NGA 标题后写回浏览器书签」后：新补全的真实标题会写回书签，列表显示不再依赖缓存替换', ngaWriteBack.title === '备考讨论' && ngaWriteBack.domain === 'NGA · tid 999' && ngaWriteBack.cache === '备考讨论' && ngaWriteBack.fetches === 2, JSON.stringify(ngaWriteBack));
+  await ev(`window.__ngaFetchFail = true; chrome.bookmarks.create({ parentId: '1', title: '工作簿', url: 'https://bbs.nga.cn/read.php?tid=123456' })`);
+  await sleep(700);
+  await ev(`document.getElementById('btnNgaTitles').click()`);
+  await sleep(700);
+  const ngaFail = JSON.parse(await ev(`(() => { const row = [...document.querySelectorAll('#bookmarkList .bm-row')].find(r => (r.dataset.url || '').includes('tid=123456')); const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}'); return JSON.stringify({ title: row && row.querySelector('.bm-title') && row.querySelector('.bm-title').textContent, domain: row && row.querySelector('.bm-domain') && row.querySelector('.bm-domain').textContent, cached: !!(raw.omo_nga_titles && raw.omo_nga_titles['123456']), toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent, btnDisabled: document.getElementById('btnNgaTitles').disabled }); })()`));
+  check('NGA 返回 403 或取不到标题时：保留「工作簿」+ 离线 tid，提示失败、不写缓存并恢复按钮', ngaFail.title === '工作簿' && ngaFail.domain === 'NGA · tid 123456' && ngaFail.cached === false && /失败 1 个/.test(ngaFail.toast) && ngaFail.btnDisabled === false, JSON.stringify(ngaFail));
+  await ev(`window.__ngaFetchFail = false; window.__setSync({ ngaTitleWriteBack: false })`);
+  await sleep(350);
   const gearOnPrivate = JSON.parse(await ev(`(() => { const b = document.getElementById('workSettings'); const r = b.getBoundingClientRect(); const cs = getComputedStyle(b); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return JSON.stringify({ visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0, position: cs.position, top: Math.round(r.top), rightGap: Math.round(window.innerWidth - r.right), onTop: hit === b || b.contains(hit) }); })()`));
   check('私人页上设置齿轮仍固定右上角且可点击', gearOnPrivate.visible && gearOnPrivate.position === 'fixed' && gearOnPrivate.top <= 40 && gearOnPrivate.rightGap >= 0 && gearOnPrivate.rightGap <= 40 && gearOnPrivate.onTop, JSON.stringify(gearOnPrivate));
   await ev(`document.getElementById('workSettings').focus(); document.getElementById('workSettings').click()`);
@@ -1169,8 +1212,8 @@ try {
   await sleep(800);
   await waitFor(`!!document.getElementById('form')`, 5000);
   await sleep(400);
-  const optDefaults = JSON.parse(await ev(`JSON.stringify({ hasEngine: !!document.getElementById('searchEngine'), hasRecent: !!document.getElementById('recentDays'), searchBookmarks: document.getElementById('searchBookmarks').checked, cdn: document.getElementById('faviconCdn').checked, raw: localStorage.getItem('omo_stub_sync') })`));
-  check('选项页默认值正确且默认不开启在线图标（默认搜索引擎与最近添加天数设置已移除）', optDefaults.hasEngine === false && optDefaults.hasRecent === false && optDefaults.searchBookmarks === true && optDefaults.cdn === false, JSON.stringify(optDefaults));
+  const optDefaults = JSON.parse(await ev(`JSON.stringify({ hasEngine: !!document.getElementById('searchEngine'), hasRecent: !!document.getElementById('recentDays'), searchBookmarks: document.getElementById('searchBookmarks').checked, cdn: document.getElementById('faviconCdn').checked, ngaWriteBack: document.getElementById('ngaTitleWriteBack').checked, raw: localStorage.getItem('omo_stub_sync') })`));
+  check('选项页默认值正确且默认不开启在线图标 / NGA 写回（默认搜索引擎与最近添加天数设置已移除）', optDefaults.hasEngine === false && optDefaults.hasRecent === false && optDefaults.searchBookmarks === true && optDefaults.cdn === false && optDefaults.ngaWriteBack === false, JSON.stringify(optDefaults));
   await ev(`Promise.all([document.fonts.load('400 14px "Sarasa UI SC"'), document.fonts.load('600 14px "Sarasa UI SC"')]).then(() => document.fonts.ready).then(() => true)`);
   const optFonts = JSON.parse(await ev(`JSON.stringify({ body: getComputedStyle(document.body).fontFamily, h1: getComputedStyle(document.querySelector('.head h1')).fontFamily, source: getComputedStyle(document.getElementById('toolSource')).fontFamily, folder: getComputedStyle(document.getElementById('workFolder')).fontFamily, loaded: document.fonts.check('400 14px "Sarasa UI SC"') && document.fonts.check('600 14px "Sarasa UI SC"') })`));
   check('选项页：固定 UI 用 Sarasa UI SC，工具文件夹下拉用系统字体', /Sarasa UI SC/.test(optFonts.body) && /Sarasa UI SC/.test(optFonts.h1) && /Sarasa UI SC/.test(optFonts.source) && !/Sarasa UI SC/.test(optFonts.folder) && optFonts.loaded, JSON.stringify(optFonts));
@@ -1186,14 +1229,14 @@ try {
   await sleep(400);
   const invalid = JSON.parse(await ev(`JSON.stringify({ status: document.getElementById('status').textContent, sets: window.__storageSets, raw: localStorage.getItem('omo_stub_sync') })`));
   check('空工具文件夹名被拒绝且不写入存储', invalid.sets === 0 && invalid.status.includes('工具文件夹名不能为空'), JSON.stringify(invalid));
-  await ev(`(() => { document.getElementById('searchBookmarks').checked = false; document.getElementById('faviconCdn').checked = true; document.getElementById('workFolder').value = '资料夹'; document.getElementById('saveBtn').click(); })()`);
+  await ev(`(() => { document.getElementById('searchBookmarks').checked = false; document.getElementById('faviconCdn').checked = true; document.getElementById('ngaTitleWriteBack').checked = true; document.getElementById('workFolder').value = '资料夹'; document.getElementById('saveBtn').click(); })()`);
   await sleep(500);
   const saved = JSON.parse(await ev(`JSON.stringify({ status: document.getElementById('status').textContent, sets: window.__storageSets, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
-  check('保存合法设置写入 storage.sync（含搜索开关与下拉选择的文件夹、不再写 searchEngine / recentDays / 旧私人页字段）', saved.sets === 1 && !('recentDays' in saved.raw) && !('searchEngine' in saved.raw) && !('privateFolder' in saved.raw) && !('toolcFolder' in saved.raw) && saved.raw.searchBookmarks === false && saved.raw.faviconCdn === true && saved.raw.workFolder === '资料夹' && saved.raw.surfaceFolder === '工具B' && saved.raw.innerFolder === '工具C', JSON.stringify(saved));
+  check('保存合法设置写入 storage.sync（含搜索开关、NGA 写回与下拉选择的文件夹、不再写 searchEngine / recentDays / 旧私人页字段）', saved.sets === 1 && !('recentDays' in saved.raw) && !('searchEngine' in saved.raw) && !('privateFolder' in saved.raw) && !('toolcFolder' in saved.raw) && saved.raw.searchBookmarks === false && saved.raw.faviconCdn === true && saved.raw.ngaTitleWriteBack === true && saved.raw.workFolder === '资料夹' && saved.raw.surfaceFolder === '工具B' && saved.raw.innerFolder === '工具C', JSON.stringify(saved));
   await ev(`document.getElementById('resetBtn').click()`);
   await sleep(500);
-  const reset = JSON.parse(await ev(`JSON.stringify({ searchBookmarks: document.getElementById('searchBookmarks').checked, cdn: document.getElementById('faviconCdn').checked, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
-  check('恢复默认并写回默认值（含表/里模式默认文件夹）', reset.searchBookmarks === true && reset.cdn === false && !('recentDays' in reset.raw) && !('searchEngine' in reset.raw) && !('privateFolder' in reset.raw) && !('toolcFolder' in reset.raw) && reset.raw.searchBookmarks === true && reset.raw.faviconCdn === false && reset.raw.workFolder === '工具A' && reset.raw.surfaceFolder === '工具B' && reset.raw.innerFolder === '工具C', JSON.stringify(reset));
+  const reset = JSON.parse(await ev(`JSON.stringify({ searchBookmarks: document.getElementById('searchBookmarks').checked, cdn: document.getElementById('faviconCdn').checked, ngaWriteBack: document.getElementById('ngaTitleWriteBack').checked, raw: JSON.parse(localStorage.getItem('omo_stub_sync')) })`));
+  check('恢复默认并写回默认值（含表/里模式默认文件夹，NGA 写回关闭）', reset.searchBookmarks === true && reset.cdn === false && reset.ngaWriteBack === false && !('recentDays' in reset.raw) && !('searchEngine' in reset.raw) && !('privateFolder' in reset.raw) && !('toolcFolder' in reset.raw) && reset.raw.searchBookmarks === true && reset.raw.faviconCdn === false && reset.raw.ngaTitleWriteBack === false && reset.raw.workFolder === '工具A' && reset.raw.surfaceFolder === '工具B' && reset.raw.innerFolder === '工具C', JSON.stringify(reset));
 
   const closeBtn = JSON.parse(await ev(`JSON.stringify((() => { const b = document.getElementById('closeBtn'); return { text: b.textContent.trim(), title: b.title, type: b.type, visible: b.offsetParent !== null }; })())`));
   check('选项页有「退出」按钮（普通按钮，不触发保存）', closeBtn.text === '退出' && closeBtn.type === 'button' && closeBtn.visible && /回到新标签页/.test(closeBtn.title), JSON.stringify(closeBtn));

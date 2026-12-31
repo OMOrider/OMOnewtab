@@ -123,6 +123,7 @@
                 <option value="time">时间</option>
               </select>
               <button id="btnView" class="btn btn-plain btn-sm" type="button" title="切换显示模式">平铺</button>
+              <button id="btnNgaTitles" class="btn btn-plain btn-sm hidden" type="button" title="为标题为「工作簿」的 NGA 书签获取真实帖子标题">补全 NGA 标题</button>
               <button id="btnNew" class="btn btn-plain btn-sm" type="button">+ 新建文件夹</button>
             </div>
           </div>
@@ -230,6 +231,11 @@
             <span>在线图标补全</span>
           </label>
           <p class="settings-hint">默认关闭：只使用浏览器本地图标缓存，取不到就显示首字母占位，不向任何第三方发请求。开启后，本地取不到图标时会把书签的域名发送给 cravatar.cn、icon.horse 来补全图标。</p>
+          <label class="settings-check" for="setNgaTitleWriteBack">
+            <input id="setNgaTitleWriteBack" type="checkbox">
+            <span>补全 NGA 标题后写回浏览器书签</span>
+          </label>
+          <p class="settings-hint">收藏页会为标题是「工作簿」等通用名的 NGA 帖子书签显示 tid；点「补全 NGA 标题」时只向 bbs.nga.cn 请求帖子标题（需要浏览器已登录 NGA）。默认只在本扩展内显示并缓存在本机；开启后会同时改写对应书签标题。</p>
         </section>
         <p id="setStatus" class="settings-status" role="alert" aria-live="assertive"></p>
         <div class="modal-actions settings-actions">
