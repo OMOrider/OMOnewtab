@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261231-15';
+const BUILD = '20261231-16';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINE_NAME, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -1134,6 +1134,38 @@ function makeSyncCard(node) {
   return makeToolItem(node.url, node.title || hostname(node.url) || node.url);
 }
 
+/* 私人页整页网格卡片：左侧图标，右侧名称 + 域名两行（名称过长省略，悬停 title 显示完整网址） */
+function makePrivateCard(node) {
+  const url = node.url;
+  const name = node.title || hostname(url) || url;
+  const host = hostname(url) || '';
+  const card = document.createElement('a');
+  card.className = 'private-card';
+  card.href = url;
+  card.title = url;
+  const tile = document.createElement('span');
+  tile.className = 'tool-tile tile-img';
+  const img = document.createElement('img');
+  img.className = 'bm-ico';
+  img.alt = '';
+  img.loading = 'lazy';
+  img.src = faviconSrc(url);
+  img.addEventListener('error', () => fallbackToCdn(img, url), { once: true });
+  tile.appendChild(img);
+  const body = document.createElement('span');
+  body.className = 'private-card-body';
+  const label = document.createElement('span');
+  label.className = 'private-card-name';
+  label.textContent = name;
+  const sub = document.createElement('span');
+  sub.className = 'private-card-host';
+  sub.textContent = host;
+  body.append(label, sub);
+  card.append(tile, body);
+  card.addEventListener('click', e => { e.preventDefault(); window.open(url, '_blank', 'noopener'); });
+  return card;
+}
+
 function findFolder(node, name) {
   for (const c of (node.children || [])) {
     if (!c.url && (c.title || '').trim() === name) return c;
@@ -1235,7 +1267,7 @@ function renderPrivateFolder() {
     box.appendChild(hint);
     return;
   }
-  items.forEach(c => box.appendChild(makeSyncCard(c)));
+  items.forEach(c => box.appendChild(makePrivateCard(c)));
 }
 
 async function loadPrivateMode() {

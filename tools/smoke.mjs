@@ -726,6 +726,13 @@ check('设置默认值：在线图标关闭 / 搜索显示收藏开启 / auto，
     && /\.private-mode-toggle\s*\{[^}]*width:\s*20px[^}]*opacity:\s*0\.22/.test(css)
     && /\.private-mode-dot\s*\{[^}]*width:\s*5px[^}]*height:\s*5px[^}]*border-radius:\s*50%/.test(css)
     && /\.private-mode-toggle\[aria-pressed="true"\] \.private-mode-dot[^}]*background:\s*currentColor/.test(css));
+  check('私人页扩为整页卡片网格：1200px 容器、240px 自适应列、名称+域名两行卡片',
+    /\.private-shell\s*\{[^}]*width:\s*100%[^}]*max-width:\s*1200px/.test(css)
+    && /\.private-block \.tool-list\s*\{[^}]*display:\s*grid[^}]*repeat\(auto-fill,\s*minmax\(min\(240px,\s*100%\),\s*1fr\)\)[^}]*gap:\s*16px/.test(css)
+    && /\.private-card\s*\{[^}]*display:\s*flex[^}]*border-radius:\s*14px/.test(css)
+    && /\.private-card-name\s*\{[^}]*text-overflow:\s*ellipsis/.test(css)
+    && /\.private-card-host\s*\{/.test(css)
+    && /function makePrivateCard/.test(code));
   check('私人页当前文件夹面板独立滚动，并纳入滚轮捕获与链式滚动拦截',
     /\.private-block\s*\{[^}]*overflow-y:\s*auto/.test(css)
     && /\.page-private \.private-block, \.page-favs \.bm-list'/.test(code)
