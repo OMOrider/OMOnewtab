@@ -406,6 +406,31 @@ check('首页工具区保持单列居中，且已去掉「工作工具」表头'
   && !/\.page-home #workTools\s*\{[^}]*(max-width:\s*600px|width:\s*100%)/.test(css)
   && /\.tool-item\s*\{[^}]*text-align:\s*left/.test(css)
   && !/\.page-home (?:#workTools|\.tool-list)[^{]*\{[^}]*display:\s*grid/.test(css));
+const uiFontBlock = (css.match(/\/\* ===== 字体分工[\s\S]*?\n\}/) || [''])[0];
+const optionsCss = fs.readFileSync(new URL('../options.css', import.meta.url), 'utf8');
+check('字体分工：固定 UI 使用内置 Sarasa UI SC 子集，读取的数据保持系统字体',
+  /@font-face\s*\{[^}]*font-family:\s*"Sarasa UI SC";[^}]*url\("fonts\/sarasa-ui-sc-400\.woff2"\)[^}]*font-weight:\s*400 500/.test(css)
+  && /@font-face\s*\{[^}]*font-family:\s*"Sarasa UI SC";[^}]*url\("fonts\/sarasa-ui-sc-600\.woff2"\)[^}]*font-weight:\s*600/.test(css)
+  && /url\("fonts\/sarasa-ui-sc-400\.woff2"\)/.test(optionsCss) && /url\("fonts\/sarasa-ui-sc-600\.woff2"\)/.test(optionsCss)
+  && /--font-ui:\s*"Sarasa UI SC"/.test(css) && /--font-system:\s*system-ui/.test(css)
+  && /body\s*\{[^}]*font-family:\s*var\(--font-system\)/.test(css)
+  && /body\s*\{[^}]*font-family:\s*var\(--font-ui\)/.test(optionsCss)
+  && /\.clock\s*\{[^}]*font-family:\s*var\(--font-ui\)/.test(css)
+  && /\.date\s*\{[^}]*font-family:\s*var\(--font-ui\)/.test(css)
+  && /\.search::placeholder\s*\{[^}]*font-family:\s*var\(--font-ui\)/.test(css)
+  && /\.search-footer \.search-row, \.search-tag\s*\{/.test(uiFontBlock)
+  && /\.modal h3, \.form-row label, \.modal-actions \.btn/.test(uiFontBlock)
+  && /\.settings-row label, \.settings-hint, \.settings-check, \.settings-status/.test(uiFontBlock)
+  && !/\.bm-|\.tool-name|privateTools|workTools|\.search-results/.test(uiFontBlock)
+  && /\.row select\s*\{[^}]*font-family:\s*var\(--font-system\)/.test(optionsCss)
+  && /\.row select#toolSource\s*\{[^}]*font-family:\s*var\(--font-ui\)/.test(optionsCss)
+  && /\.settings-row select#setToolSource\s*\{[^}]*font-family:\s*var\(--font-ui\)/.test(css));
+check('已移除普惠体时钟子集及其许可风险，改为 OFL 字体并附许可全文',
+  !/PuHuiClock|clock\.woff2|普惠体/.test(html + css + code + optionsCss)
+  && fs.existsSync(new URL('../fonts/sarasa-ui-sc-400.woff2', import.meta.url))
+  && fs.existsSync(new URL('../fonts/sarasa-ui-sc-600.woff2', import.meta.url))
+  && !fs.existsSync(new URL('../fonts/clock.woff2', import.meta.url))
+  && /SIL Open Font License, Version 1\.1/.test(fs.readFileSync(new URL('../fonts/LICENSE-SarasaGothic.txt', import.meta.url), 'utf8')));
 check('首页键盘焦点可见与占位文字可读性',
   /\.tool-item:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--primary\)[^}]*outline-offset:\s*2px/.test(css)
   && /\.search-clear:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--primary\)/.test(css)

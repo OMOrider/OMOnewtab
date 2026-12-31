@@ -1,10 +1,17 @@
 /* ===== 基础 ===== */
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
-/* 时钟专用字体：普惠体 75S 子集（仅数字/冒号/空格），随插件分发，不依赖系统字体 */
+/* 固定 UI 字体：更纱黑体 Sarasa UI SC 子集（SIL OFL 1.1，见 fonts/LICENSE-SarasaGothic.txt）
+ * 仅包含界面固定文案所需的字符；书签、工具名、网址等读取到的数据仍用系统字体 */
 @font-face {
-  font-family: "PuHuiClock";
-  src: url("fonts/clock.woff2") format("woff2");
+  font-family: "Sarasa UI SC";
+  src: url("fonts/sarasa-ui-sc-400.woff2") format("woff2");
+  font-weight: 400 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Sarasa UI SC";
+  src: url("fonts/sarasa-ui-sc-600.woff2") format("woff2");
   font-weight: 600;
   font-display: swap;
 }
@@ -22,6 +29,8 @@ button, input, select { font-family: inherit; }
   --primary-hover: #0c447c;
   --danger: #a32d2d;
   --radius: 12px;
+  --font-ui: "Sarasa UI SC", system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --font-system: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
 
   /* 响应式尺寸：随视口宽高一起缩放，避免小窗口/1080p 缩放时内容溢出 */
   --pad-y: clamp(40px, 9vh, 88px);                       /* 私人页上下留白 */
@@ -35,9 +44,8 @@ html, body {
 }
 
 body {
-  /* 系统 UI 字体优先：不依赖用户是否安装 Maple Mono，中文按系统字体回退 */
-  font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei",
-               "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  /* 读取到的数据（书签、工具名、网址等）使用系统字体；固定 UI 文案由下方「字体分工」改用内置 Sarasa UI SC */
+  font-family: var(--font-system);
   /* 轻质感：顶部中央一层很浅的白色径向高光 + 原有淡蓝渐变（纯 CSS，无外链图片） */
   background:
     radial-gradient(ellipse 900px 420px at 50% -60px, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0) 72%),
@@ -52,7 +60,7 @@ body {
 
 /* ===== 布局 ===== */
 .clock {
-  font-family: "PuHuiClock", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-size: var(--clock);
   line-height: 1.12;
   font-weight: 600;
@@ -62,6 +70,7 @@ body {
 }
 
 .date {
+  font-family: var(--font-ui);
   margin-top: clamp(4px, 1vh, 10px);
   font-size: 16px;
   color: var(--text-sub);
@@ -99,7 +108,7 @@ body {
   box-shadow: 0 4px 16px rgba(30, 50, 80, 0.06), 0 0 0 4px rgba(24, 95, 165, 0.15);   /* 保留静态微阴影 + 聚焦光晕加重 */
 }
 
-.search::placeholder { color: var(--text-sub); opacity: 1; }
+.search::placeholder { color: var(--text-sub); opacity: 1; font-family: var(--font-ui); }
 
 /* 左侧放大镜：常驻浅灰，聚焦时变主色蓝 */
 .search-icon {
@@ -1242,6 +1251,24 @@ html::-webkit-scrollbar { display: none; }  /* Edge/Chrome 隐藏滚动条 */
   z-index: 800;
   pointer-events: none;
 }
+
+/* ===== 字体分工：固定 UI 文案用内置 Sarasa UI SC，读取的数据（书签 / 工具名 / 网址等）沿用 body 的系统字体 ===== */
+.clock, .date,
+.page-placeholder-title, .page-placeholder-hint,
+.list-head .list-title, .list-head .btn, .list-head .multi-bar, .list-head select,
+.empty-hint,
+.modal h3, .form-row label, .modal-actions .btn,
+.settings-modal > h3, .settings-sub, .settings-group h4, .settings-row label, .settings-hint, .settings-check, .settings-status,
+.ctx-item,
+.toast,
+.foot-build,
+.search-footer .search-row, .search-tag {
+  font-family: var(--font-ui);
+}
+/* 设置里「来源策略」是固定选项；文件夹下拉的内容来自书签，用系统字体 */
+.settings-row select#setToolSource { font-family: var(--font-ui); }
+/* 弹窗输入框的值（名称 / 网址 / 文件夹）是读取数据，用系统字体；占位提示是固定 UI，用内置字体 */
+.modal input::placeholder { font-family: var(--font-ui); }
 
 /* ===== 响应式：矮窗口（1080p 开了缩放、或窗口拉矮时） ===== */
 @media (max-height: 820px) {

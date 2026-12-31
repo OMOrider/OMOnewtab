@@ -23,7 +23,7 @@ OMOnewtab/
 ├── options.html        # 选项页（设置界面）
 ├── options.js          # 选项页逻辑（读写 chrome.storage.sync）
 ├── options.css         # 选项页样式
-├── fonts/clock.woff2   # 时钟字体（普惠体子集，随插件自带）
+├── fonts/              # 更纱黑体 Sarasa UI SC 子集（400/600，固定 UI 文案用；含 OFL LICENSE）
 ├── icons/              # 插件图标（16/48/128）
 ├── docs/               # 界面截图与文档
 │   ├── DEVELOPMENT.md  # 本文件：开发、测试、文件结构与排障

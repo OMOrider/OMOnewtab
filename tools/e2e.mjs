@@ -290,6 +290,38 @@ try {
   check('启动停留在首页且自动聚焦搜索框', boot.scrollY === 0 && boot.focused === 'search', JSON.stringify({ scrollY: boot.scrollY, focused: boot.focused }));
   check('roving tabindex：整张收藏列表只有一个 Tab 停靠点', boot.activeStop === 1, String(boot.activeStop));
 
+  /* ---- 字体分工：固定 UI 用内置 Sarasa UI SC，读取的数据用系统字体 ---- */
+  await ev(`Promise.all([document.fonts.load('400 14px "Sarasa UI SC"'), document.fonts.load('600 76px "Sarasa UI SC"')]).then(() => document.fonts.ready).then(() => true)`);
+  const fontBoot = JSON.parse(await ev(`JSON.stringify((() => {
+    const ff = s => { const e = document.querySelector(s); return e ? getComputedStyle(e).fontFamily : ''; };
+    const cs = getComputedStyle(document.getElementById('clock'));
+    const span = document.createElement('span');
+    span.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;';
+    span.style.fontFamily = cs.fontFamily; span.style.fontSize = '76px'; span.style.fontWeight = cs.fontWeight; span.style.fontVariantNumeric = cs.fontVariantNumeric; span.style.letterSpacing = '0px';
+    document.body.appendChild(span);
+    const w = d => { span.textContent = d.repeat(10); return span.getBoundingClientRect().width; };
+    const widths = '0123456789'.split('').map(w);
+    span.remove();
+    return {
+      status: document.fonts.status,
+      loaded400: document.fonts.check('400 14px "Sarasa UI SC"'),
+      loaded600: document.fonts.check('600 76px "Sarasa UI SC"'),
+      clock: cs.fontFamily, clockWeight: cs.fontWeight, clockVariant: cs.fontVariantNumeric,
+      date: ff('.date'), body: ff('body'),
+      btnNew: ff('#btnNew'), listTitle: ff('.list-head .list-title'),
+      sectionName: ff('#bookmarkList .bm-section-head .name'),
+      bmTitle: ff('#bookmarkList .bm-title'),
+      toolName: ff('.page-home #workTools .tool-name'),
+      privateTitle: ff('#privateToolsTitle'),
+      searchInput: ff('#search'), placeholderFont: getComputedStyle(document.getElementById('search'), '::placeholder').fontFamily,
+      digitsEqual: Math.max(...widths) - Math.min(...widths) <= 0.5,
+      widths: widths.map(x => Math.round(x * 100) / 100)
+    };
+  })())`));
+  check('固定 UI 使用内置 Sarasa UI SC 且字体已加载（400 / 600）', fontBoot.loaded400 && fontBoot.loaded600 && fontBoot.status === 'loaded' && /Sarasa UI SC/.test(fontBoot.clock) && /Sarasa UI SC/.test(fontBoot.date) && /Sarasa UI SC/.test(fontBoot.btnNew) && /Sarasa UI SC/.test(fontBoot.listTitle) && /Sarasa UI SC/.test(fontBoot.placeholderFont), JSON.stringify({ status: fontBoot.status, loaded400: fontBoot.loaded400, loaded600: fontBoot.loaded600, clock: fontBoot.clock.slice(0, 60), placeholder: fontBoot.placeholderFont.slice(0, 60) }));
+  check('读取数据保持系统字体：body / 书签分组名 / 书签标题 / 工具名 / 工具文件夹名', !/Sarasa UI SC/.test(fontBoot.body) && !/Sarasa UI SC/.test(fontBoot.sectionName) && !/Sarasa UI SC/.test(fontBoot.bmTitle) && !/Sarasa UI SC/.test(fontBoot.toolName) && !/Sarasa UI SC/.test(fontBoot.privateTitle) && !/Sarasa UI SC/.test(fontBoot.searchInput), JSON.stringify({ body: fontBoot.body.slice(0, 60), bmTitle: fontBoot.bmTitle.slice(0, 60), toolName: fontBoot.toolName.slice(0, 60) }));
+  check('大时钟使用 Sarasa UI SC 600 且 0–9 等宽不抖动', fontBoot.clockWeight === '600' && fontBoot.digitsEqual && /tabular-nums/.test(fontBoot.clockVariant), JSON.stringify({ weight: fontBoot.clockWeight, variant: fontBoot.clockVariant, widths: fontBoot.widths }));
+
   /* ---- 首页：工具保持单列并居中（标题 / 列表 / 搜索框中轴对齐），无引擎标签 ---- */
   const homeLayout = JSON.parse(await ev(`(() => {
     const q = s => document.querySelector(s);
@@ -333,6 +365,8 @@ try {
   const modalOpen = JSON.parse(await ev(`JSON.stringify({ hidden: document.getElementById('settingsMask').classList.contains('hidden'), role: document.querySelector('#settingsMask .modal').getAttribute('role'), ariaModal: document.querySelector('#settingsMask .modal').getAttribute('aria-modal'), labeled: document.querySelector('#settingsMask .modal').getAttribute('aria-labelledby'), active: document.activeElement && document.activeElement.id, optionsOpened: window.__optionsOpened, hasEngine: !!document.getElementById('setSearchEngine'), hasRecent: !!document.getElementById('setRecentDays'), searchBookmarks: document.getElementById('setSearchBookmarks').checked, cdn: document.getElementById('setFaviconCdn').checked, workFolder: document.getElementById('setWorkFolder').value, rect: (() => { const r = document.querySelector('#settingsMask .modal').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), visible: r.height > 0 && r.width > 0 }; })() })`));
   check('点齿轮打开页内设置弹窗（不跳选项页、不打开新标签）', !modalOpen.hidden && modalOpen.role === 'dialog' && modalOpen.ariaModal === 'true' && modalOpen.labeled === 'settingsTitle' && modalOpen.optionsOpened === 0 && modalOpen.rect.visible, JSON.stringify(modalOpen));
   check('设置弹窗自动聚焦首项且按当前设置回填（默认搜索引擎与最近添加天数设置已移除）', modalOpen.active === 'setSearchBookmarks' && modalOpen.hasEngine === false && modalOpen.hasRecent === false && modalOpen.searchBookmarks === true && modalOpen.cdn === false && modalOpen.workFolder === '工具A', JSON.stringify(modalOpen));
+  const settingsFonts = JSON.parse(await ev(`JSON.stringify({ title: getComputedStyle(document.querySelector('#settingsTitle')).fontFamily, label: getComputedStyle(document.querySelector('.settings-row label')).fontFamily, check: getComputedStyle(document.querySelector('.settings-check span')).fontFamily, source: getComputedStyle(document.getElementById('setToolSource')).fontFamily, folder: getComputedStyle(document.getElementById('setWorkFolder')).fontFamily })`));
+  check('设置弹窗：标题 / 标签 / 复选框 / 来源策略用 Sarasa UI SC，文件夹下拉数据用系统字体', /Sarasa UI SC/.test(settingsFonts.title) && /Sarasa UI SC/.test(settingsFonts.label) && /Sarasa UI SC/.test(settingsFonts.check) && /Sarasa UI SC/.test(settingsFonts.source) && !/Sarasa UI SC/.test(settingsFonts.folder), JSON.stringify(settingsFonts));
   const folderSelects = JSON.parse(await ev(`JSON.stringify(['setWorkFolder', 'setPrivateFolder', 'setToolcFolder'].map(id => { const s = document.getElementById(id); return { id, tag: s.tagName, value: s.value, options: [...s.options].map(o => ({ v: o.value, t: o.textContent })) }; }))`));
   check('工具文件夹是下拉选择：列出书签文件夹（带路径、剔除移动设备、保留当前值）',
     folderSelects.every(s => s.tag === 'SELECT')
@@ -494,6 +528,8 @@ try {
     active: document.querySelectorAll('#searchResults .search-row.active').length
   })`));
   check('输入关键词弹出本地搜索面板并有高亮行', search.open && search.rows > 0 && search.active === 1, JSON.stringify(search));
+  const searchFonts = JSON.parse(await ev(`JSON.stringify({ result: getComputedStyle(document.querySelector('#searchResults .search-row .search-title')).fontFamily, footer: getComputedStyle(document.querySelector('#searchFooter .search-row')).fontFamily })`));
+  check('搜索结果条目用系统字体，底部必应动作行用 Sarasa UI SC', !/Sarasa UI SC/.test(searchFonts.result) && /Sarasa UI SC/.test(searchFonts.footer), JSON.stringify(searchFonts));
   await key('Escape');
   check('Esc 关闭搜索面板', await ev(`document.getElementById('searchPanel').classList.contains('hidden')`));
   await ev(`(() => { const i = document.getElementById('search'); i.focus(); i.value = 'g react hooks'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -526,6 +562,8 @@ try {
     active: document.activeElement && document.activeElement.id
   })`));
   check('F2 打开编辑弹窗，具备 dialog 语义且焦点进入输入框', modal.open && modal.role === 'dialog' && modal.aria === 'true' && modal.active === 'fldTitle', JSON.stringify(modal));
+  const modalFonts = JSON.parse(await ev(`JSON.stringify({ title: getComputedStyle(document.getElementById('modalTitle')).fontFamily, input: getComputedStyle(document.getElementById('fldTitle')).fontFamily })`));
+  check('书签编辑弹窗：标题用 Sarasa UI SC，书名/网址输入值用系统字体', /Sarasa UI SC/.test(modalFonts.title) && !/Sarasa UI SC/.test(modalFonts.input), JSON.stringify(modalFonts));
   await ev(`(() => { const m = document.querySelector('#modalMask .modal'); const first = m.querySelector('#fldTitle'); first.focus(); })()`);
   const focusableCount = await ev(`[...document.querySelectorAll('#modalMask input, #modalMask select, #modalMask button')].filter(e => !e.disabled && e.offsetParent !== null).length`);
   for (let i = 0; i < focusableCount; i++) await key('Tab');
@@ -652,6 +690,9 @@ try {
   await sleep(400);
   const optDefaults = JSON.parse(await ev(`JSON.stringify({ hasEngine: !!document.getElementById('searchEngine'), hasRecent: !!document.getElementById('recentDays'), searchBookmarks: document.getElementById('searchBookmarks').checked, cdn: document.getElementById('faviconCdn').checked, raw: localStorage.getItem('omo_stub_sync') })`));
   check('选项页默认值正确且默认不开启在线图标（默认搜索引擎与最近添加天数设置已移除）', optDefaults.hasEngine === false && optDefaults.hasRecent === false && optDefaults.searchBookmarks === true && optDefaults.cdn === false, JSON.stringify(optDefaults));
+  await ev(`Promise.all([document.fonts.load('400 14px "Sarasa UI SC"'), document.fonts.load('600 14px "Sarasa UI SC"')]).then(() => document.fonts.ready).then(() => true)`);
+  const optFonts = JSON.parse(await ev(`JSON.stringify({ body: getComputedStyle(document.body).fontFamily, h1: getComputedStyle(document.querySelector('.head h1')).fontFamily, source: getComputedStyle(document.getElementById('toolSource')).fontFamily, folder: getComputedStyle(document.getElementById('workFolder')).fontFamily, loaded: document.fonts.check('400 14px "Sarasa UI SC"') && document.fonts.check('600 14px "Sarasa UI SC"') })`));
+  check('选项页：固定 UI 用 Sarasa UI SC，工具文件夹下拉用系统字体', /Sarasa UI SC/.test(optFonts.body) && /Sarasa UI SC/.test(optFonts.h1) && /Sarasa UI SC/.test(optFonts.source) && !/Sarasa UI SC/.test(optFonts.folder) && optFonts.loaded, JSON.stringify(optFonts));
   const optFolders = JSON.parse(await ev(`JSON.stringify(['workFolder', 'privateFolder', 'toolcFolder'].map(id => { const s = document.getElementById(id); return { id, tag: s.tagName, value: s.value, options: [...s.options].map(o => ({ v: o.value, t: o.textContent })) }; }))`));
   check('选项页工具文件夹也是下拉选择：列出书签文件夹并保留当前默认值',
     optFolders.every(s => s.tag === 'SELECT' && s.value)

@@ -1,8 +1,26 @@
 /* OMOnewtab 选项页样式：与主页面同一套配色与圆角 */
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
+/* 固定 UI 使用内置 Sarasa UI SC 子集（SIL OFL 1.1，见 fonts/LICENSE-SarasaGothic.txt） */
+@font-face {
+  font-family: "Sarasa UI SC";
+  src: url("fonts/sarasa-ui-sc-400.woff2") format("woff2");
+  font-weight: 400 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Sarasa UI SC";
+  src: url("fonts/sarasa-ui-sc-600.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+:root {
+  --font-ui: "Sarasa UI SC", system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --font-system: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+}
+
 body {
-  font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  font-family: var(--font-ui);
   background: linear-gradient(180deg, #eef3fa 0%, #f6f8fb 320px);
   color: #1f2328;
   font-size: 14px;
@@ -81,6 +99,9 @@ body {
   border-color: #185fa5;
   box-shadow: 0 0 0 3px rgba(24, 95, 165, 0.12);
 }
+/* 文件夹下拉的内容来自书签数据，用系统字体；来源策略是固定 UI 选项，沿用内置字体 */
+.row select { font-family: var(--font-system); }
+.row select#toolSource { font-family: var(--font-ui); }
 
 .hint {
   font-size: 12px;

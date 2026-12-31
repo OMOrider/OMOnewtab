@@ -1,5 +1,6 @@
 # 版本记录
 
+- **未发布 · 2026-12-31（BUILD 20261231-01）**：字体分工与许可收敛——固定 UI 文案（大时钟、日期、页标题、收藏夹标题栏/按钮、空态提示、弹窗/菜单/Toast 标题与按钮、设置弹窗与选项页文案）统一使用内置 **更纱黑体 Sarasa UI SC** 子集（Regular 400/500、SemiBold 600，共约 200 KB woff2；SIL OFL 1.1，附 `fonts/LICENSE-SarasaGothic.txt`）；书签/文件夹名、工具名、网址/域名、搜索结果条目、输入框值、工具名首字母等读取数据保持系统字体（`--font-system`），文件夹与来源策略下拉中文件夹数据同用系统字体。移除普惠体数字子集 `fonts/clock.woff2` 与 `PuHuiClock`，大时钟改用 Sarasa UI SC 600（保留 `tabular-nums`）；新增 `fonts/README.md` 记录来源 v1.0.44 与子集说明。
 - **未发布 · 2026-12-31（BUILD 20261230-31）**：新增设置项「搜索时显示收藏内容」（`searchBookmarks`，默认开启）——开启时输入关键词照旧显示本地书签与工具候选；关闭后搜索面板只保留网址直达与底部必应搜索行，回车直接走必应。页内设置弹窗（搜索分组，自动聚焦首项）与独立选项页均可切换，保存即时应用（设置弹窗/选项页/`storage.onChanged` 同步），旧存储缺省视为开启；smoke/e2e 增加关闭后无本地候选、回车走必应、网址直达仍保留、开关可恢复与保存回填等断言；README 设置表补充说明。
 - **未发布 · 2026-12-31（BUILD 20261230-30）**：首页去掉「工作工具」表头——删除 `newtab.html` 首页 `.tool-head` 块与 `.page-home .tool-head` 样式，工具列表直接位于搜索框下方（保持 420px 单列居中、工具项左对齐、焦点环与微动效不变）。
 - **未发布 · 2026-12-31（BUILD 20261230-29）**：按反馈收敛两项——① 首页工作工具从 600px 左对齐恢复为居中观感：`.page-home .tool-head` 沿用 `.tool-head` 居中，`#workTools` 沿用 `.tool-list` 的 420px 居中布局（仅保留焦点环留白后的 `padding-right:4px`）；工具项/名称仍左对齐于列表内，保留轻盈背景、焦点环与微交互。② 搜索固定使用必应：移除 Google / 百度 / DuckDuckGo 引擎表与 `g` / `bd` / `bing` / `ddg` 前缀切换、设置弹窗与独立选项页的「默认搜索引擎」选择、空态引擎标签及 `is-empty` 相关样式逻辑；`searchHref(keyword)` 只拼必应 URL，`parseSearchQuery` 只做网址识别；设置中的旧 `searchEngine` 字段被忽略。
