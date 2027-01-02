@@ -16,10 +16,11 @@ const ICONS = {
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /**
- * @param {{ showToast?: (message: string, opts?: any) => any }} [deps]
+ * @param {{ showToast?: (message: string, opts?: any) => any, onBoardChange?: (board: any) => void }} [deps]
  */
 export function createWorkBoard(deps) {
   const toast = deps && typeof deps.showToast === 'function' ? deps.showToast : () => {};
+  const onBoardChange = deps && typeof deps.onBoardChange === 'function' ? deps.onBoardChange : null;
   const $ = (id) => /** @type {any} */ (document.getElementById(id));
   const canvas = $('workBoardCanvas');
   const noteLayer = $('workNoteLayer');
@@ -141,6 +142,9 @@ export function createWorkBoard(deps) {
       lastWritten = JSON.stringify(working);
       state = working;
       renderAndPosition();
+      if (onBoardChange) {
+        try { onBoardChange(cloneWorkBoard(state)); } catch (e) { /* 同步回调失败不影响本地保存 */ }
+      }
       return { ok: true, result: outcome && outcome.result };
     });
   }
@@ -1311,6 +1315,39 @@ export function createWorkBoard(deps) {
     return importWorkBoardText(text);
   }
 
+  /** 同步用：等本页写队列落盘后返回最新看板（允许空板） */
+  async function getBoardForSync() {
+    await queue.catch(() => {});
+    if (readOnly) return { ok: false, reason: 'readonly' };
+    if (loadFailed) return { ok: false, reason: 'read' };
+    try {
+      const latest = await readLatest();
+      if (latest.readOnly) {
+        readOnly = true;
+        showReadOnlyState();
+        return { ok: false, reason: 'readonly' };
+      }
+      return { ok: true, board: cloneWorkBoard(latest.board) };
+    } catch (e) {
+      return { ok: false, reason: 'read', error: e };
+    }
+  }
+
+  /** 同步用：把合并后的整板写回本机（含连线），不弹导入撤销提示 */
+  async function applySyncedBoard(board) {
+    const incoming = cloneWorkBoard(board);
+    const res = await applyOp(working => {
+      working.version = incoming.version;
+      working.nextZ = incoming.nextZ;
+      working.notes = incoming.notes.map(n => ({ ...n }));
+      working.links = incoming.links.map(l => ({ ...l }));
+      return { ok: true, result: incoming.notes.length };
+    });
+    if (!res.ok) return { ok: false, reason: res.reason, error: res.error };
+    pendingExternal = false;
+    return { ok: true, count: incoming.notes.length };
+  }
+
   /* ===== 初始读取与跨标签页同步 ===== */
   async function loadBoard() {
     loaded = false;
@@ -1476,6 +1513,8 @@ export function createWorkBoard(deps) {
     exportToFile,
     importWorkBoardText,
     importWorkBoardFile,
+    getBoardForSync,
+    applySyncedBoard,
     /* 仅测试/调试使用 */
     getState: () => cloneWorkBoard(state),
     isLoaded: () => loaded

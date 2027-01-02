@@ -215,6 +215,7 @@ Object.assign(globalThis, browserGlobals);
 
 const pageModule = await import(new URL('../newtab.js', import.meta.url).href);
 const wbModel = await import(new URL('../src/work-board-model.js', import.meta.url).href);
+const syncCore = await import(new URL('../src/work-sync-core.js', import.meta.url).href);
 
 const tick = () => new Promise(r => setImmediate(r));
 await tick();
@@ -1344,6 +1345,53 @@ check('保存后忽略自身触发的自动刷新（防重复重绘）',
 check('CSS scroll-snap 兜底只在宽屏启用，动画期间关闭',
   /@media \(min-width: 881px\) \{[\s\S]*?html \{ scroll-snap-type: y proximity; \}[\s\S]*?html\.js-jump \{ scroll-snap-type: none; \}[\s\S]*?\.page \{ scroll-snap-align: start; \}/.test(css));
 check('动画翻页期间加 js-jump、结束移除', /classList\.add\('js-jump'\)/.test(code) && /classList\.remove\('js-jump'\)/.test(code));
+
+// —— 本地同步文件夹：纯合并核心 + 接入断言 ——
+{
+  const mk = (over) => Object.assign({ version: 1, nextZ: 1, notes: [], links: [] }, over);
+  const note = (id, text, updatedAt = 100, z = 1) => ({ id, text, color: 'blue', x: 0.4, y: 0.4, z, w: 240, h: 140, pinned: false, createdAt: 1, updatedAt });
+  const link = (id, from, to, createdAt = 1) => ({ id, from, to, createdAt });
+  const base = mk({ notes: [note('a', 'A', 100, 1), note('b', 'B', 100, 2)], links: [link('l1', 'a', 'b')] });
+  // 远端未改，本地删除 b → 跟随删除
+  const localDel = mk({ notes: [note('a', 'A', 100, 1)], links: [link('l1', 'a', 'b')] });
+  let m = syncCore.mergeWorkBoards(localDel, base, base);
+  check('同步合并：基线存在且另一方未改动时，删除生效', m.notes.length === 1 && m.notes[0].id === 'a' && m.links.length === 1, JSON.stringify(m.notes));
+  // 本地删除 b，但远端改了 b → 保留远端编辑
+  const remoteEdit = mk({ notes: [note('a', 'A', 100, 1), note('b', 'B-new', 200, 2)], links: [link('l1', 'a', 'b')] });
+  m = syncCore.mergeWorkBoards(localDel, remoteEdit, base);
+  check('同步合并：删除与编辑冲突时保留较新的编辑', m.notes.some(n => n.id === 'b' && n.text === 'B-new') && m.links.some(l => l.id === 'l1'), JSON.stringify(m.notes));
+  // 两端都改同一张 → updatedAt 新者胜
+  const localEdit = mk({ notes: [note('a', 'A-local', 300), note('b', 'B', 100)] });
+  const remoteEdit2 = mk({ notes: [note('a', 'A-remote', 200), note('b', 'B', 100)] });
+  m = syncCore.mergeWorkBoards(localEdit, remoteEdit2, base);
+  check('同步合并：两端都编辑同一张便签时取 updatedAt 更新者', m.notes.find(n => n.id === 'a').text === 'A-local' && m.notes.find(n => n.id === 'a').updatedAt === 300);
+  // 首次绑定 base 为空：两边取并集，不丢任何一边
+  const left = mk({ notes: [note('x', 'X', 50, 3)] });
+  const right = mk({ notes: [note('y', 'Y', 60, 4)], links: [] });
+  m = syncCore.mergeWorkBoards(left, right, null);
+  check('同步合并：首次绑定无基线时两边新增都保留', m.notes.map(n => n.id).sort().join(',') === 'x,y' && m.nextZ >= 5, JSON.stringify(m.notes));
+  // 新增/删除连线按基线判断
+  const localNoL = mk({ notes: [note('a', 'A', 100), note('b', 'B', 100)] });
+  m = syncCore.mergeWorkBoards(localNoL, base, base);
+  check('同步合并：连线删除在基线未改动时生效、两端新增连线并集', m.links.length === 0 && syncCore.mergeWorkBoards(mk({ links: [link('ln1', 'a', 'b')] }), mk({ links: [link('ln2', 'a', 'b')] }), null).links.length === 2);
+  check('同步合并：boardsEqual 忽略引用，只比内容', syncCore.boardsEqual(base, JSON.parse(JSON.stringify(base))) && !syncCore.boardsEqual(base, remoteEdit));
+}
+check('本地同步文件夹模块：File System Access + IndexedDB 句柄，不发网络请求',
+  /showSaveFilePicker/.test(read('../src/work-file-sync.js'))
+  && /indexedDB/.test(read('../src/work-file-sync.js'))
+  && /createWritable/.test(read('../src/work-file-sync.js'))
+  && !/fetch\(|XMLHttpRequest|sendBeacon/.test(read('../src/work-file-sync.js'))
+  && /WORK_BOARD_IMPORT_MAX_BYTES/.test(read('../src/work-file-sync.js')));
+check('工作便签接入本地同步：按钮/状态/自动防抖回写与合并写回 API',
+  /id="btnWorkFileSync"/.test(html) && /id="workSyncStatus"/.test(html)
+  && /createWorkFileSync\(\{ workBoard, showToast, showMenu \}\)/.test(code)
+  && /onBoardChange/.test(read('../src/work-board.js'))
+  && /function getBoardForSync/.test(read('../src/work-board.js'))
+  && /function applySyncedBoard/.test(read('../src/work-board.js'))
+  && /workFileSync\.handleLocalChange\(\)/.test(code)
+  && /getBoardForSync/.test(read('../src/work-file-sync.js'))
+  && /applySyncedBoard/.test(read('../src/work-file-sync.js'))
+  && /\.work-sync-status/.test(css));
 
 console.log(fail.length ? '\n失败: ' + fail.join(', ') : '\n全部通过');
 process.exit(fail.length ? 1 : 0);

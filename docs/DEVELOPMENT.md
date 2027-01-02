@@ -20,6 +20,8 @@ OMOnewtab/
 │   ├── roving.js       # 列表 roving tabindex 键盘导航
 │   ├── work-board-model.js # 工作页便签纯数据模型（清洗、坐标换算、配额）
 │   ├── work-board.js   # 工作页便签洞洞板（chrome.storage.local、拖动、缩放、编辑、连线/图钉、同步、撤销、本机 JSON 导出/导入）
+│   ├── work-sync-core.js # 便签同步纯合并逻辑（按 id+updatedAt、基线删除、连线、boardsEqual）
+│   ├── work-file-sync.js # 本地同步文件夹（File System Access API + IndexedDB 句柄、自动写回、轮询读取、权限与状态）
 │   └── globals.d.ts    # 页面级类型声明
 ├── style.css           # 全部样式
 ├── options.html        # 选项页（设置界面）

@@ -887,6 +887,21 @@ body.modal-open { overflow: hidden; }
 }
 .board-tool-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .board-tool-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.board-tool-btn.is-bound { color: var(--primary); border-color: rgba(24, 95, 165, 0.28); background: rgba(24, 95, 165, 0.06); }
+.work-sync-status {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  max-width: 150px;
+  font-size: 11px;
+  color: var(--text-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.work-sync-status[data-state="synced"] { color: #2f7d55; }
+.work-sync-status[data-state="error"] { color: #c0392b; }
+.work-sync-status[data-state="need-permission"] { color: #b26a00; }
 .work-count {
   display: inline-flex;
   align-items: center;

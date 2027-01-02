@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20270102-01';
+const BUILD = '20270102-02';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINE_NAME, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -15,6 +15,7 @@ import { faviconSrc, showLetterPlaceholder, fallbackToCdn } from './src/favicon.
 import { countBookmarks, isRootId, collectAllBookmarks, collectFolderChoices, findParent, snapshotNode, restoreNode, findNodeById, nodeContainsId } from './src/bookmark-utils.js';
 import { ROVING_SEL, roving, rovingItems, rovingAllItems, rovingItemFrom, setRovingActive, applyRovingTabindex, focusRovingItem } from './src/roving.js';
 import { createWorkBoard } from './src/work-board.js';
+import { createWorkFileSync } from './src/work-file-sync.js';
 
 /* ---------- 小工具 ---------- */
 
@@ -1440,7 +1441,9 @@ async function setPrivateMode(mode) {
 
 /* ---------- 四页结构：首页 / 工作页 / 收藏页 / 私人页 ---------- */
 const PAGES = ['pageHome', 'pageWork', 'pageFavs', 'pagePrivate'];
-const workBoard = createWorkBoard({ showToast });
+let workFileSync = null;
+const workBoard = createWorkBoard({ showToast, onBoardChange: () => { if (workFileSync) workFileSync.handleLocalChange(); } });
+workFileSync = createWorkFileSync({ workBoard, showToast, showMenu });
 
 /* 布局模式：宽屏（>880px）= 纯翻页模式，四页都能装进视口、只有页内容器自己滚；
  * 窄屏（≤880px）= 原生文档滚动（style.css 里单栏堆叠、收藏列表不再限高）。
@@ -2067,7 +2070,7 @@ bindEvents();
 el('search').focus();          // 首页（第一页）默认聚焦搜索框，打开即可直接输入
 updateViewBtn();              // 启动时按记忆的模式更新切换按钮文字
 setupPageNav();
-workBoard.init();             // 工作页便签洞洞板：异步读取 chrome.storage.local，不阻塞首页
+workBoard.init().then(() => { workFileSync.init(); });   // 工作页便签洞洞板 + 本地同步文件夹：异步初始化，不阻塞首页
 // 先读取设置（chrome.storage.sync）与私人页表/里模式（chrome.storage.local），再渲染各面板
 Promise.all([loadSettings(), loadPrivateMode()]).then(() => {
   renderWorkFolder();

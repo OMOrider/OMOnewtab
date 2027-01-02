@@ -168,6 +168,29 @@ window.__setLocal = function (key, value) {
   fire(L.storage, [{ [key]: { oldValue, newValue: value } }, 'local']);
 };
 
+// 本地同步文件夹测试桩：假的 FileSystemFileHandle（无真实文件对话框），内容保存在 window.__syncFile
+window.__syncFile = { name: 'work-notes.json', text: '', writes: 0 };
+window.__syncPermission = 'granted';
+window.__syncPickerCalls = 0;
+window.showSaveFilePicker = async function () {
+  window.__syncPickerCalls++;
+  return {
+    kind: 'file',
+    name: window.__syncFile.name,
+    getFile: async () => new File([window.__syncFile.text], window.__syncFile.name, { type: 'application/json' }),
+    queryPermission: async () => window.__syncPermission,
+    requestPermission: async () => { window.__syncPermission = 'granted'; return 'granted'; },
+    createWritable: async () => {
+      let chunks = [];
+      return {
+        write: async (data) => { chunks.push(typeof data === 'string' ? data : await data.text()); },
+        close: async () => { window.__syncFile.text = chunks.join(''); window.__syncFile.writes++; },
+        abort: async () => { chunks = []; }
+      };
+    }
+  };
+};
+
 try { window.chrome = Object.assign(window.chrome || {}, chromeStub); }
   catch (e) { Object.assign(window.chrome, chromeStub); }
 })();
@@ -927,6 +950,46 @@ try {
   check('工作页点齿轮也能打开设置弹窗', await ev(`!document.getElementById('settingsMask').classList.contains('hidden')`) === true);
   await key('Escape');
   await sleep(150);
+
+  /* ---- 本地同步文件夹：绑定 JSON → 自动写入 → 读取外部改动并合并 → 重新授权 → 解绑 ---- */
+  {
+    const syncInit = JSON.parse(await ev(`(() => { const b = document.getElementById('btnWorkFileSync'); const s = document.getElementById('workSyncStatus'); return JSON.stringify({ exists: !!b, label: b ? b.textContent.trim() : '', status: s ? s.textContent : '', state: s ? s.dataset.state : '' }); })()`));
+    check('工作页有本地文件同步入口，初始未绑定', syncInit.exists && syncInit.label === '同步' && syncInit.status === '未绑定' && syncInit.state === 'unbound', JSON.stringify(syncInit));
+    await ev(`document.getElementById('btnWorkFileSync').click()`);
+    await sleep(1600);
+    const bound = JSON.parse(await ev(`(() => { const s = document.getElementById('workSyncStatus'); const b = document.getElementById('btnWorkFileSync'); let parsed = null; try { parsed = JSON.parse(window.__syncFile.text); } catch (e) {} return JSON.stringify({ state: s.dataset.state, text: s.textContent, picker: window.__syncPickerCalls, writes: window.__syncFile.writes, notes: parsed && parsed.board && parsed.board.notes ? parsed.board.notes.length : -1, localNotes: JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board.notes.length, boundClass: b.classList.contains('is-bound') }); })()`));
+    check('点同步按钮选择同步文件夹里的 JSON 后绑定成功，并立即写入当前便签', bound.picker === 1 && bound.writes >= 1 && bound.notes === bound.localNotes && bound.localNotes === 4 && bound.state === 'synced' && /^已同步 \d\d:\d\d$/.test(bound.text) && bound.boundClass, JSON.stringify(bound));
+    // 新建一张便签 → 防抖后自动写回文件
+    await ev(`document.getElementById('btnAddWorkNote').click()`);
+    await sleep(200);
+    await ev(`(() => { document.getElementById('workNoteText').value = '自动同步的新便签'; document.getElementById('btnWorkNoteSave').click(); })()`);
+    await sleep(1800);
+    const autoSaved = JSON.parse(await ev(`(() => { const parsed = JSON.parse(window.__syncFile.text); return JSON.stringify({ writes: window.__syncFile.writes, fileNotes: parsed.board.notes.length, hasText: parsed.board.notes.some(n => n.text === '自动同步的新便签'), local: JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board.notes.length }); })()`));
+    check('本地新增便签后自动防抖写入同步文件（无需手动导出）', autoSaved.writes >= 2 && autoSaved.fileNotes === 5 && autoSaved.local === 5 && autoSaved.hasText, JSON.stringify(autoSaved));
+    // 模拟另一台电脑/NAS 同步客户端改写了文件：立即同步应拉取并合入本地
+    await ev(`(() => { const obj = JSON.parse(window.__syncFile.text); obj.board.notes.push({ id: 'remote-sync-1', text: '来自另一台电脑的便签', color: 'mint', x: 0.3, y: 0.3, z: 8, w: 240, h: 140, pinned: false, createdAt: Date.now() - 5000, updatedAt: Date.now() + 1000 }); obj.board.nextZ = 9; window.__syncFile.text = JSON.stringify(obj); })()`);
+    await ev(`document.getElementById('btnWorkFileSync').click()`);
+    await sleep(350);
+    const menu = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('#ctxMenu .ctx-item')].map(b => b.textContent))`));
+    check('已绑定时点同步按钮打开同步菜单', menu.includes('立即同步') && menu.includes('更换同步文件') && menu.includes('解除绑定'), JSON.stringify(menu));
+    await ev(`(() => { const b = [...document.querySelectorAll('#ctxMenu .ctx-item')].find(x => x.textContent === '立即同步'); if (b) b.click(); })()`);
+    await sleep(1600);
+    const pulled = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; const parsed = JSON.parse(window.__syncFile.text); const s = document.getElementById('workSyncStatus'); return JSON.stringify({ localNotes: raw.notes.length, hasRemote: raw.notes.some(n => n.text === '来自另一台电脑的便签'), hasLocal: raw.notes.some(n => n.text === '自动同步的新便签'), fileHasBoth: parsed.board.notes.some(n => n.text === '来自另一台电脑的便签') && parsed.board.notes.some(n => n.text === '自动同步的新便签'), domHasRemote: [...document.querySelectorAll('#workNoteLayer .note')].some(n => n.textContent.includes('来自另一台电脑的便签')), state: s.dataset.state, text: s.textContent }); })()`));
+    check('外部修改同步文件后点「立即同步」：远端新增便签合并进本地并显示，两边都不丢', pulled.localNotes === 6 && pulled.hasRemote && pulled.hasLocal && pulled.fileHasBoth && pulled.domHasRemote && pulled.state === 'synced', JSON.stringify(pulled));
+    // 权限过期（浏览器重启后常见）：点按钮重新请求授权并自动同步
+    await ev(`window.__syncPermission = 'prompt'`);
+    await ev(`document.getElementById('btnWorkFileSync').click()`);
+    await sleep(900);
+    const rePerm = JSON.parse(await ev(`JSON.stringify({ perm: window.__syncPermission, state: document.getElementById('workSyncStatus').dataset.state, menuHidden: document.getElementById('ctxMenu').classList.contains('hidden') })`));
+    check('文件权限需重新确认时：点同步请求授权并自动继续同步（不弹菜单）', rePerm.perm === 'granted' && rePerm.state === 'synced' && rePerm.menuHidden, JSON.stringify(rePerm));
+    // 解除绑定
+    await ev(`document.getElementById('btnWorkFileSync').click()`);
+    await sleep(350);
+    await ev(`(() => { const b = [...document.querySelectorAll('#ctxMenu .ctx-item')].find(x => x.textContent === '解除绑定'); if (b) b.click(); })()`);
+    await sleep(400);
+    const unbound = JSON.parse(await ev(`JSON.stringify({ state: document.getElementById('workSyncStatus').dataset.state, text: document.getElementById('workSyncStatus').textContent, boundClass: document.getElementById('btnWorkFileSync').classList.contains('is-bound') })`));
+    check('解除绑定后状态回到未绑定，不再自动写文件', unbound.state === 'unbound' && unbound.text === '未绑定' && !unbound.boundClass, JSON.stringify(unbound));
+  }
 
   /* ---- 第三页「收藏页」：收藏夹管理栏搬到这里，只显示收藏夹（无工具侧栏） ---- */
   await ev(`document.querySelector('#pageNav button[data-target="pageFavs"]').click()`);
