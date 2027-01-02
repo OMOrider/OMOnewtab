@@ -746,6 +746,12 @@ check('设置默认值：在线图标关闭 / 搜索显示收藏开启 / auto，
     && /\.favs-sidebar\s*\{[^}]*overflow:\s*hidden/.test(css)
     && /#folderTree\s*\{[^}]*overflow-y:\s*auto/.test(css)
     && /\.page-favs \.bm-list\s*\{[^}]*flex:\s*1 1 auto[^}]*overflow-y:\s*auto/.test(css));
+  check('左侧文件夹总览支持拖放接收（dragover/drop 移入文件夹 + 高亮）',
+    /folderTree\.addEventListener\('dragstart'/.test(code)
+    && /folderTree\.addEventListener\('dragover'/.test(code)
+    && /folderTree\.addEventListener\('drop'/.test(code)
+    && /function treeDropTarget/.test(code)
+    && /\.ft-row\.drag-over\s*\{/.test(css));
 }
 
 // —— 窄屏（≤880px）走原生滚动：不拦滚轮、不吸附页顶、圆点只做锚点滚动 ——

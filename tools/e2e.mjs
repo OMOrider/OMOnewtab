@@ -1132,6 +1132,17 @@ try {
       const afterTreeWheel = JSON.parse(await ev(`JSON.stringify({ y: window.scrollY, activeDot: [...document.querySelectorAll('#pageNav button')].filter(b => b.classList.contains('active')).map(b => b.getAttribute('aria-label'))[0] })`));
       check('左侧文件夹栏内滚轮不翻页', Math.abs(afterTreeWheel.y - beforeTreeWheel) <= 2 && afterTreeWheel.activeDot === '收藏页', JSON.stringify({ beforeTreeWheel, after: afterTreeWheel }));
     }
+    // 拖放：把右侧书签行拖到左侧文件夹总览的文件夹上 → 移入该文件夹
+    const dragMid = JSON.parse(await ev(`(() => { const dt = new DataTransfer(); window.__dragDt = dt; const src = document.querySelector('#bookmarkList .bm-row[data-id="b1"]'); src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt })); const target = document.querySelector('#folderTree .ft-row[data-id="f1"]'); const overAllowed = target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt })); return JSON.stringify({ overAllowed: overAllowed, highlight: target.classList.contains('drag-over'), dragging: src.classList.contains('dragging') }); })()`));
+    check('把书签拖到左侧文件夹上：拖动中半透明、目标文件夹高亮虚线并允许放置', dragMid.overAllowed === false && dragMid.highlight === true && dragMid.dragging === true, JSON.stringify(dragMid));
+    await ev(`(() => { const target = document.querySelector('#folderTree .ft-row[data-id="f1"]'); target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.__dragDt })); })()`);
+    await sleep(900);
+    const draggedInto = JSON.parse(await ev(`JSON.stringify({ parentId: (document.querySelector('#bookmarkList .bm-row[data-id="b1"]') || {}).dataset ? document.querySelector('#bookmarkList .bm-row[data-id="b1"]').dataset.parentId : '', f1Count: (document.querySelector('#folderTree .ft-row[data-id="f1"] .ft-count') || {}).textContent || '', dragOverLeft: document.querySelectorAll('.drag-over').length })`));
+    check('书签成功移入左侧文件夹（父级变为该文件夹，左侧计数同步，拖放高亮清除）', draggedInto.parentId === 'f1' && draggedInto.f1Count === '2' && draggedInto.dragOverLeft === 0, JSON.stringify(draggedInto));
+    await ev(`chrome.bookmarks.move('b1', { parentId: '1', index: 0 })`);
+    await sleep(900);
+    const dragRestored = JSON.parse(await ev(`JSON.stringify({ parentId: (document.querySelector('#bookmarkList .bm-row[data-id="b1"]') || {}).dataset ? document.querySelector('#bookmarkList .bm-row[data-id="b1"]').dataset.parentId : '' })`));
+    check('恢复测试夹具：b1 移回书签栏', dragRestored.parentId === '1', JSON.stringify(dragRestored));
   }
 
   /* ---- scroll-snap：宽屏启用、动画期间关闭、窄屏不启用 ---- */

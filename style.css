@@ -477,11 +477,13 @@ body {
 
 .bm-row.drag-over,
 .bm-folder-row.drag-over,
-.bm-section-head.drag-over {
+.bm-section-head.drag-over,
+.ft-row.drag-over {
   background: rgba(24, 95, 165, 0.10);
   outline: 1.5px dashed var(--primary);
   outline-offset: -1px;
 }
+.ft-row.dragging { opacity: 0.4; }
 
 /* 插入排序指示：上边缘蓝线 = 插到该行前；下边缘 = 插到该行后 */
 .bm-row.drag-before,

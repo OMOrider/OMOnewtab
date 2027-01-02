@@ -4,7 +4,7 @@
  * ============================================================ */
 
 /* 构建标记：显示在页面右下角，用于确认浏览器跑的是最新代码 */
-const BUILD = '20261231-20';
+const BUILD = '20270102-01';
 
 import { TOAST_UNDO_MS, WORK_TOOLS, SEARCH_ENGINE_NAME, SEARCH_LIMIT } from './src/config.js';
 import { el, esc, hostname, colorFor, normalizeUrl } from './src/utils.js';
@@ -568,6 +568,7 @@ function appendFolderTreeRows(container, nodes, depth) {
     const row = document.createElement('div');
     row.className = 'ft-row' + (favSelectedFolderId === child.id ? ' is-active' : '');
     row.dataset.id = child.id;
+    row.draggable = true;
     row.setAttribute('role', 'treeitem');
     row.setAttribute('aria-selected', favSelectedFolderId === child.id ? 'true' : 'false');
     if (kids.length) row.setAttribute('aria-expanded', expanded.has(child.id) ? 'true' : 'false');
@@ -1731,6 +1732,49 @@ function bindEvents() {
   el('btnView').addEventListener('click', toggleViewMode);       // 分组/平铺切换
   el('sortSel').addEventListener('change', e => setSortMode(/** @type {HTMLSelectElement} */ (e.target).value));   // 平铺排序
 
+  /* 左侧文件夹总览：支持把右侧书签/文件夹拖到左侧文件夹，也支持从左侧拖出 */
+  const folderTree = el('folderTree');
+  if (folderTree) {
+    folderTree.addEventListener('dragstart', e => {
+      const row = /** @type {any} */ (e.target).closest('.ft-row');
+      if (!row || row.dataset.id === ALL_FOLDERS) return;
+      dragId = row.dataset.id;
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', dragId); } catch (err) { /* 某些环境限制 */ }
+      row.classList.add('dragging');
+    });
+    folderTree.addEventListener('dragend', () => {
+      dragId = null;
+      folderTree.querySelectorAll('.dragging').forEach(n => n.classList.remove('dragging'));
+      clearDragIndicators();
+    });
+    folderTree.addEventListener('dragover', e => {
+      if (!dragId) return;
+      const t = treeDropTarget(/** @type {any} */ (e.target).closest('.ft-row'));
+      if (!t) return;
+      clearDragIndicators();
+      if (dragValid(dragId, t)) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        t.el.classList.add('drag-over');
+      }
+    });
+    folderTree.addEventListener('dragleave', e => {
+      if (!folderTree.contains(/** @type {Node} */ (e.relatedTarget))) clearDragIndicators();
+    });
+    folderTree.addEventListener('drop', e => {
+      if (!dragId) return;
+      const t = treeDropTarget(/** @type {any} */ (e.target).closest('.ft-row'));
+      if (!t || !dragValid(dragId, t)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const id = dragId;
+      dragId = null;
+      clearDragIndicators();
+      chrome.bookmarks.move(id, { parentId: t.folderId });
+    });
+  }
+
   el('btnSave').addEventListener('click', saveModal);
   el('btnCancel').addEventListener('click', closeModal);
   el('modalMask').addEventListener('click', e => { if (e.target === e.currentTarget) closeModal(); });
@@ -1903,6 +1947,7 @@ function bindEvents() {
     dragId = null;
     bmList.querySelectorAll('.dragging, .drag-over, .drag-before, .drag-after')
       .forEach(n => n.classList.remove('dragging', 'drag-over', 'drag-before', 'drag-after'));
+    clearDragIndicators();
   });
 
   bmList.addEventListener('dragover', e => {
@@ -1911,8 +1956,7 @@ function bindEvents() {
     if (!t) return;
     e.preventDefault();                       // 允许放置
     e.dataTransfer.dropEffect = 'move';
-    bmList.querySelectorAll('.drag-over, .drag-before, .drag-after')
-      .forEach(n => n.classList.remove('drag-over', 'drag-before', 'drag-after'));
+    clearDragIndicators();
     if (dragValid(dragId, t)) {
       t.el.classList.add(t.mode === 'into' ? 'drag-over' : (t.mode === 'before' ? 'drag-before' : 'drag-after'));
     }
@@ -1924,21 +1968,24 @@ function bindEvents() {
     if (!t || !dragValid(dragId, t)) return;
     e.preventDefault();
     e.stopPropagation();
+    const moveId = dragId;
+    dragId = null;
+    clearDragIndicators();
     if (t.mode === 'into') {
       // 移入文件夹
-      chrome.bookmarks.move(dragId, { parentId: t.folderId });
+      chrome.bookmarks.move(moveId, { parentId: t.folderId });
     } else {
       // 插入排序（同父排序或跨父定位）
-      const dragNode = findNodeById(bookmarksTree, dragId);
+      const dragNode = findNodeById(bookmarksTree, moveId);
       const dragParent = dragNode ? dragNode.parentId : null;
       const targetParent = findNodeById(bookmarksTree, t.parentId);
       let idx = siblingIndex(targetParent, t.rowId);
       if (t.mode === 'after') idx += 1;
       if (dragParent === t.parentId) {         // 同父：移除自身后目标位置前移
-        const di = siblingIndex(targetParent, dragId);
+        const di = siblingIndex(targetParent, moveId);
         if (di >= 0 && di < idx) idx -= 1;
       }
-      chrome.bookmarks.move(dragId, { parentId: t.parentId, index: Math.max(0, idx) });
+      chrome.bookmarks.move(moveId, { parentId: t.parentId, index: Math.max(0, idx) });
     }
   });
 }
@@ -1982,6 +2029,23 @@ function dragValid(dragId, t) {
     if (node && !node.url && nodeContainsId(node, t.folderId)) return false;
   }
   return true;
+}
+
+function clearDragIndicators() {
+  for (const box of [el('bookmarkList'), el('folderTree')]) {
+    if (!box) continue;
+    box.querySelectorAll('.drag-over, .drag-before, .drag-after').forEach(n => n.classList.remove('drag-over', 'drag-before', 'drag-after'));
+  }
+}
+
+/* 左侧文件夹总览的拖放目标：整行都表示「移入该文件夹」；「全部收藏」不是真实文件夹，不接受放置 */
+function treeDropTarget(row) {
+  if (!row) return null;
+  const id = row.dataset.id;
+  if (!id || id === ALL_FOLDERS) return null;
+  const node = findNodeById(bookmarksTree, id);
+  if (!node || node.url) return null;
+  return { el: row, folderId: id, parentId: id, rowId: id, mode: 'into' };
 }
 
 /* 节点在其父 children 中的下标 */
