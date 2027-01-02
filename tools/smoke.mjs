@@ -1374,6 +1374,10 @@ check('动画翻页期间加 js-jump、结束移除', /classList\.add\('js-jump'
 }
 check('本地同步文件夹模块：File System Access + IndexedDB 句柄，不发网络请求',
   /showSaveFilePicker/.test(read('../src/work-file-sync.js'))
+  && /showOpenFilePicker/.test(read('../src/work-file-sync.js'))
+  && /选择已有同步文件/.test(read('../src/work-file-sync.js'))
+  && /新建同步文件/.test(read('../src/work-file-sync.js'))
+  && /requestPermission\(\{ mode: 'readwrite' \}\)/.test(read('../src/work-file-sync.js'))
   && /indexedDB/.test(read('../src/work-file-sync.js'))
   && /createWritable/.test(read('../src/work-file-sync.js'))
   && !/fetch\(|XMLHttpRequest|sendBeacon/.test(read('../src/work-file-sync.js'))

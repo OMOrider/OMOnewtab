@@ -108,7 +108,7 @@ export function createWorkFileSync(deps) {
       btn.classList.toggle('is-bound', bound);
       btn.title = bound
         ? '本地同步：' + fileName + '（点击打开同步菜单）'
-        : '绑定同步文件夹中的 JSON 文件，便签变更自动写入';
+        : '绑定同步文件夹中的 JSON 文件（选择已有文件或新建），便签变更自动写入';
     }
   }
 
@@ -281,24 +281,51 @@ export function createWorkFileSync(deps) {
     }, WRITE_DEBOUNCE);
   }
 
-  async function bindFile() {
+  /** 绑定前先选方式：已有文件走「打开」对话框（不会弹覆盖确认），新建才走「保存」对话框 */
+  function openBindMenu() {
+    if (!showMenu || !btn) { pickFile('save'); return; }
+    const rect = btn.getBoundingClientRect();
+    showMenu(rect.left, rect.bottom + 4, [
+      { label: '选择已有同步文件…', action: () => { pickFile('open'); } },
+      { label: '新建同步文件…', action: () => { pickFile('save'); } }
+    ], btn);
+  }
+
+  async function pickFile(mode) {
     const w = /** @type {any} */ (window);
-    if (typeof w.showSaveFilePicker !== 'function') {
+    const isOpen = mode === 'open';
+    const picker = isOpen ? w.showOpenFilePicker : w.showSaveFilePicker;
+    if (typeof picker !== 'function') {
       toast('当前浏览器不支持本地文件同步（需要 Edge / Chrome 102+）', { type: 'error' });
       return { ok: false, reason: 'unsupported' };
     }
+    const types = [{ description: '便签同步文件（JSON）', accept: { 'application/json': ['.json'] } }];
     let fh;
     try {
-      fh = await w.showSaveFilePicker({
-        suggestedName: 'work-notes.json',
-        types: [{ description: '便签同步文件（JSON）', accept: { 'application/json': ['.json'] } }],
-        excludeAcceptAllOption: false
-      });
+      if (isOpen) {
+        const picked = await w.showOpenFilePicker({ multiple: false, types });
+        fh = Array.isArray(picked) ? picked[0] : picked;
+      } else {
+        fh = await w.showSaveFilePicker({ suggestedName: 'work-notes.json', types, excludeAcceptAllOption: false });
+      }
     } catch (e) {
       if (!e || e.name !== 'AbortError') toast('选择同步文件失败：' + errorText(e), { type: 'error' });
       return { ok: false, reason: 'cancelled' };
     }
     if (!fh) return { ok: false, reason: 'empty' };
+    // 「打开」拿到的句柄只有读权限，这里当场申请读写，避免绑定后写回时被拦住
+    if (isOpen) {
+      let p = 'granted';
+      try {
+        p = typeof fh.requestPermission === 'function' ? await fh.requestPermission({ mode: 'readwrite' }) : 'granted';
+      } catch (e) { p = 'denied'; }
+      if (p !== 'granted') {
+        toast('未获得文件读写权限，未绑定', { type: 'error' });
+        return { ok: false, reason: 'permission' };
+      }
+    }
+    // 换绑时丢掉旧文件上还没写出去的防抖任务
+    if (writeTimer) { clearTimeout(writeTimer); writeTimer = null; }
     handle = fh;
     fileName = fh.name || 'work-notes.json';
     bound = true;
@@ -336,7 +363,7 @@ export function createWorkFileSync(deps) {
   }
 
   async function onButtonClick() {
-    if (!bound || !handle) { await bindFile(); return; }
+    if (!bound || !handle) { openBindMenu(); return; }
     const q = await queryPerm();
     permission = q;
     if (q !== 'granted') {
@@ -356,7 +383,7 @@ export function createWorkFileSync(deps) {
     showMenu(rect.left, rect.bottom + 4, [
       { label: '立即同步', action: () => { syncNow({ silent: false }); } },
       '-',
-      { label: '更换同步文件', action: () => { bindFile(); } },
+      { label: '更换同步文件', action: () => { openBindMenu(); } },
       { label: '解除绑定', action: () => { unbind(); }, danger: true }
     ], btn);
   }
@@ -385,7 +412,8 @@ export function createWorkFileSync(deps) {
   return {
     init,
     handleLocalChange,
-    bindFile,
+    openBindMenu,
+    pickFile,
     unbind,
     syncNow,
     pollOnce,
