@@ -922,8 +922,8 @@ try {
     check('工作页有本地文件同步入口，初始未绑定', syncInit.exists && syncInit.label === '同步' && syncInit.status === '未绑定' && syncInit.state === 'unbound', JSON.stringify(syncInit));
     await ev(`document.getElementById('btnWorkFileSync').click()`);
     await sleep(300);
-    const bindMenu = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('#ctxMenu .ctx-item')].map(b => b.textContent))`));
-    check('未绑定时点同步先选绑定方式：已有文件 / 新建文件', bindMenu.includes('选择已有同步文件…') && bindMenu.includes('新建同步文件…'), JSON.stringify(bindMenu));
+    const bindMenu = JSON.parse(await ev(`JSON.stringify({ visible: !document.getElementById('ctxMenu').classList.contains('hidden'), items: [...document.querySelectorAll('#ctxMenu .ctx-item')].map(b => b.textContent) })`));
+    check('未绑定时点同步先选绑定方式：已有文件 / 新建文件（菜单真实可见，不被点击冒泡立刻关掉）', bindMenu.visible && bindMenu.items.includes('选择已有同步文件…') && bindMenu.items.includes('新建同步文件…'), JSON.stringify(bindMenu));
     await ev(`(() => { const b = [...document.querySelectorAll('#ctxMenu .ctx-item')].find(x => x.textContent === '新建同步文件…'); if (b) b.click(); })()`);
     await sleep(1600);
     const bound = JSON.parse(await ev(`(() => { const s = document.getElementById('workSyncStatus'); const b = document.getElementById('btnWorkFileSync'); let parsed = null; try { parsed = JSON.parse(window.__syncFile.text); } catch (e) {} return JSON.stringify({ state: s.dataset.state, text: s.textContent, picker: window.__syncPickerCalls, saveCalls: window.__syncSavePickerCalls, openCalls: window.__syncOpenPickerCalls, lastPicker: window.__syncLastPicker, writes: window.__syncFile.writes, notes: parsed && parsed.board && parsed.board.notes ? parsed.board.notes.length : -1, localNotes: JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board.notes.length, boundClass: b.classList.contains('is-bound') }); })()`));
@@ -939,8 +939,8 @@ try {
     await ev(`(() => { const obj = JSON.parse(window.__syncFile.text); obj.board.notes.push({ id: 'remote-sync-1', text: '来自另一台电脑的便签', color: 'mint', x: 0.3, y: 0.3, z: 8, w: 240, h: 140, pinned: false, createdAt: Date.now() - 5000, updatedAt: Date.now() + 1000 }); obj.board.nextZ = 9; window.__syncFile.text = JSON.stringify(obj); })()`);
     await ev(`document.getElementById('btnWorkFileSync').click()`);
     await sleep(350);
-    const menu = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('#ctxMenu .ctx-item')].map(b => b.textContent))`));
-    check('已绑定时点同步按钮打开同步菜单', menu.includes('立即同步') && menu.includes('更换同步文件') && menu.includes('解除绑定'), JSON.stringify(menu));
+    const menu = JSON.parse(await ev(`JSON.stringify({ visible: !document.getElementById('ctxMenu').classList.contains('hidden'), items: [...document.querySelectorAll('#ctxMenu .ctx-item')].map(b => b.textContent) })`));
+    check('已绑定时点同步按钮打开同步菜单', menu.visible && menu.items.includes('立即同步') && menu.items.includes('更换同步文件') && menu.items.includes('解除绑定'), JSON.stringify(menu));
     await ev(`(() => { const b = [...document.querySelectorAll('#ctxMenu .ctx-item')].find(x => x.textContent === '立即同步'); if (b) b.click(); })()`);
     await sleep(1600);
     const pulled = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; const parsed = JSON.parse(window.__syncFile.text); const s = document.getElementById('workSyncStatus'); return JSON.stringify({ localNotes: raw.notes.length, hasRemote: raw.notes.some(n => n.text === '来自另一台电脑的便签'), hasLocal: raw.notes.some(n => n.text === '自动同步的新便签'), fileHasBoth: parsed.board.notes.some(n => n.text === '来自另一台电脑的便签') && parsed.board.notes.some(n => n.text === '自动同步的新便签'), domHasRemote: [...document.querySelectorAll('#workNoteLayer .note')].some(n => n.textContent.includes('来自另一台电脑的便签')), state: s.dataset.state, text: s.textContent }); })()`));
@@ -950,11 +950,11 @@ try {
     await sleep(300);
     await ev(`(() => { const b = [...document.querySelectorAll('#ctxMenu .ctx-item')].find(x => x.textContent === '更换同步文件'); if (b) b.click(); })()`);
     await sleep(300);
-    const rebindMenu = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('#ctxMenu .ctx-item')].map(b => b.textContent))`));
+    const rebindMenu = JSON.parse(await ev(`JSON.stringify({ visible: !document.getElementById('ctxMenu').classList.contains('hidden'), items: [...document.querySelectorAll('#ctxMenu .ctx-item')].map(b => b.textContent) })`));
     await ev(`(() => { const b = [...document.querySelectorAll('#ctxMenu .ctx-item')].find(x => x.textContent === '选择已有同步文件…'); if (b) b.click(); })()`);
     await sleep(1400);
     const rebound = JSON.parse(await ev(`(() => { const s = document.getElementById('workSyncStatus'); const b = document.getElementById('btnWorkFileSync'); return JSON.stringify({ state: s.dataset.state, text: s.textContent, openCalls: window.__syncOpenPickerCalls, saveCalls: window.__syncSavePickerCalls, perm: window.__syncPermission, lastPicker: window.__syncLastPicker, boundClass: b.classList.contains('is-bound') }); })()`));
-    check('「更换同步文件」→「选择已有同步文件」走打开对话框（无覆盖确认），当场取得读写权限并同步成功', rebindMenu.includes('选择已有同步文件…') && rebindMenu.includes('新建同步文件…') && rebound.openCalls === 1 && rebound.saveCalls === 1 && rebound.perm === 'granted' && rebound.lastPicker === 'open' && rebound.boundClass && rebound.state === 'synced' && /^已同步 \d\d:\d\d$/.test(rebound.text), JSON.stringify(rebound));
+    check('「更换同步文件」→「选择已有同步文件」走打开对话框（无覆盖确认），当场取得读写权限并同步成功', rebindMenu.visible && rebindMenu.items.includes('选择已有同步文件…') && rebindMenu.items.includes('新建同步文件…') && rebound.openCalls === 1 && rebound.saveCalls === 1 && rebound.perm === 'granted' && rebound.lastPicker === 'open' && rebound.boundClass && rebound.state === 'synced' && /^已同步 \d\d:\d\d$/.test(rebound.text), JSON.stringify(rebound));
     // 权限过期（浏览器重启后常见）：点按钮重新请求授权并自动同步
     await ev(`window.__syncPermission = 'prompt'`);
     await ev(`document.getElementById('btnWorkFileSync').click()`);

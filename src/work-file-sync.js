@@ -284,11 +284,15 @@ export function createWorkFileSync(deps) {
   /** 绑定前先选方式：已有文件走「打开」对话框（不会弹覆盖确认），新建才走「保存」对话框 */
   function openBindMenu() {
     if (!showMenu || !btn) { pickFile('save'); return; }
-    const rect = btn.getBoundingClientRect();
-    showMenu(rect.left, rect.bottom + 4, [
-      { label: '选择已有同步文件…', action: () => { pickFile('open'); } },
-      { label: '新建同步文件…', action: () => { pickFile('save'); } }
-    ], btn);
+    // 延后一拍再弹：这次点击还会冒泡到 document 的「点别处关菜单」监听，同步打开会被它立刻关掉
+    setTimeout(() => {
+      if (!showMenu || !btn) return;
+      const rect = btn.getBoundingClientRect();
+      showMenu(rect.left, rect.bottom + 4, [
+        { label: '选择已有同步文件…', action: () => { pickFile('open'); } },
+        { label: '新建同步文件…', action: () => { pickFile('save'); } }
+      ], btn);
+    }, 0);
   }
 
   async function pickFile(mode) {
