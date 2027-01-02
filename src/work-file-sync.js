@@ -1,10 +1,10 @@
 /* 工作便签本地同步文件夹：用 File System Access API 绑定一个 JSON 文件，自动写入并轮询读取外部改动。
  * 不发起任何网络请求；跨设备由用户自己的网盘/NAS 同步客户端负责。 */
+import { WORK_BOARD_IMPORT_MAX_BYTES } from './work-board-model.js';
 import {
-  WORK_BOARD_IMPORT_MAX_BYTES,
-  serializeWorkBoardExport, parseWorkBoardImport, cloneWorkBoard
-} from './work-board-model.js';
-import { mergeWorkBoards, boardsEqual } from './work-sync-core.js';
+  mergeWorkBoards, boardsEqual, boardContent, contentEqual,
+  parseSyncBoard, serializeSyncBoard, composeLocalBoard
+} from './work-sync-core.js';
 
 const DB_NAME = 'omo-newtab';
 const STORE = 'kv';
@@ -186,7 +186,8 @@ export function createWorkFileSync(deps) {
       }
       const localRes = await deps.workBoard.getBoardForSync();
       if (!localRes || !localRes.ok) throw new Error('无法读取本地便签');
-      const local = localRes.board;
+      const localBoard = localRes.board;
+      const localContent = boardContent(localBoard);
       let remoteText = '';
       try {
         remoteText = await readRemote();
@@ -195,34 +196,43 @@ export function createWorkFileSync(deps) {
         if (!e || (e.name !== 'NotFoundError')) throw e;
         remoteText = '';
       }
-      let remoteBoard = null;
+      let remoteContent = null;
+      let layoutHints = null;
       if (remoteText.trim()) {
-        const parsed = parseWorkBoardImport(remoteText, Date.now());
+        const parsed = parseSyncBoard(remoteText, Date.now());
         if (!parsed.ok) throw new Error('同步文件内容无法解析：' + /** @type {any} */ (parsed).error);
-        remoteBoard = parsed.board;
+        remoteContent = parsed.board;
+        layoutHints = parsed.layoutHints;
       }
-      let baseBoard = null;
+      let baseContent = null;
       if (lastSyncedJson) {
-        const pb = parseWorkBoardImport(lastSyncedJson, Date.now());
-        if (pb.ok) baseBoard = pb.board;
+        const pb = parseSyncBoard(lastSyncedJson, Date.now());
+        if (pb.ok) baseContent = pb.board;
       }
-      let merged;
-      if (!remoteBoard) merged = cloneWorkBoard(local);
-      else if (boardsEqual(local, remoteBoard)) merged = cloneWorkBoard(local);
-      else merged = mergeWorkBoards(local, remoteBoard, baseBoard);
+      /* 只合并内容（正文/颜色/时间戳/增删/连线），位置尺寸等布局不参与 */
+      let mergedContent;
+      if (!remoteContent || contentEqual(localContent, remoteContent)) mergedContent = localContent;
+      else mergedContent = mergeWorkBoards(localContent, remoteContent, baseContent);
+
+      /* 合并后的内容 + 本机布局：本机已有的便签位置原样保留，新便签只在本机找位置摆 */
+      let canvas = null;
+      try {
+        if (typeof deps.workBoard.getCanvasSize === 'function') canvas = deps.workBoard.getCanvasSize();
+      } catch (e) { canvas = null; }
+      const mergedLocal = composeLocalBoard(mergedContent, localBoard, layoutHints, canvas);
 
       let applied = false;
-      if (!boardsEqual(merged, local)) {
+      if (!boardsEqual(mergedLocal, localBoard)) {
         applyingRemote = true;
         try {
-          const ar = await deps.workBoard.applySyncedBoard(merged);
+          const ar = await deps.workBoard.applySyncedBoard(mergedLocal);
           if (!ar || !ar.ok) throw new Error('写入本地便签失败');
           applied = true;
         } finally { applyingRemote = false; }
       }
       let wrote = false;
-      if (!remoteBoard || !boardsEqual(merged, remoteBoard)) {
-        const outJson = serializeWorkBoardExport(merged, Date.now());
+      if (!remoteContent || !contentEqual(mergedContent, remoteContent)) {
+        const outJson = serializeSyncBoard(mergedContent, Date.now());
         await writeRemote(outJson);
         lastSyncedJson = outJson;
         wrote = true;
@@ -237,8 +247,8 @@ export function createWorkFileSync(deps) {
       syncing = false;
       renderStatus();
       await persist();
-      if (!silent && (wrote || applied)) toast('便签已同步（' + merged.notes.length + ' 张）');
-      return { ok: true, count: merged.notes.length, wrote, applied };
+      if (!silent && (wrote || applied)) toast('便签已同步（' + mergedContent.notes.length + ' 张）');
+      return { ok: true, count: mergedContent.notes.length, wrote, applied };
     } catch (e) {
       syncing = false;
       if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) permission = await queryPerm();

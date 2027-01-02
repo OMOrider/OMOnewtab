@@ -640,7 +640,6 @@ export function createWorkBoard(deps) {
       if (!n) return { ok: false, reason: 'missing' };
       n.w = w;
       n.h = h;
-      n.updatedAt = Date.now();
       return { ok: true };
     }).then(res => {
       if (res.ok) {
@@ -693,7 +692,6 @@ export function createWorkBoard(deps) {
       if (!n) return { ok: false, reason: 'missing' };
       n.w = dim.w;
       n.h = dim.h;
-      n.updatedAt = Date.now();
       return { ok: true };
     }).then(res => {
       if (!res.ok) { toast('调整大小保存失败：' + errorText(res), { type: 'error' }); return; }
@@ -797,7 +795,6 @@ export function createWorkBoard(deps) {
       n.x = p.x;
       n.y = p.y;
       n.z = working.nextZ++;
-      n.updatedAt = Date.now();
       return { ok: true };
     }).then(res => {
       if (!res.ok) {
@@ -865,7 +862,6 @@ export function createWorkBoard(deps) {
     const p = pixelsToNormalized(left, top, rangeX, rangeY, WORK_NOTE_EDGE, note.x, note.y);
     note.x = p.x;
     note.y = p.y;
-    note.updatedAt = Date.now();
     positionNoteEl(el, note);
     renderLinks();
     const id = note.id;
@@ -876,7 +872,6 @@ export function createWorkBoard(deps) {
         if (!n) return { ok: false, reason: 'missing' };
         n.x = p.x;
         n.y = p.y;
-        n.updatedAt = Date.now();
         return { ok: true };
       }).then(res => {
         if (!res.ok) toast('移动保存失败：' + errorText(res), { type: 'error' });
@@ -1127,7 +1122,6 @@ export function createWorkBoard(deps) {
       const n = working.notes.find(x => x.id === id);
       if (!n) return { ok: false, reason: 'missing' };
       n.pinned = !n.pinned;
-      n.updatedAt = Date.now();
       pinnedNow = n.pinned;
       return { ok: true, result: pinnedNow };
     });
@@ -1368,6 +1362,11 @@ export function createWorkBoard(deps) {
     getToolMode: () => activeTool,
     getBoardForSync,
     applySyncedBoard,
+    /* 同步用：给「其他设备新增、本机还没有」的便签找不重叠的空位 */
+    getCanvasSize: () => {
+      const rect = canvas.getBoundingClientRect();
+      return { width: rect.width, height: rect.height };
+    },
     /* 仅测试/调试使用 */
     getState: () => cloneWorkBoard(state),
     isLoaded: () => loaded

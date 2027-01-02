@@ -1342,16 +1342,17 @@ check('CSS scroll-snap 兜底只在宽屏启用，动画期间关闭',
   /@media \(min-width: 881px\) \{[\s\S]*?html \{ scroll-snap-type: y proximity; \}[\s\S]*?html\.js-jump \{ scroll-snap-type: none; \}[\s\S]*?\.page \{ scroll-snap-align: start; \}/.test(css));
 check('动画翻页期间加 js-jump、结束移除', /classList\.add\('js-jump'\)/.test(code) && /classList\.remove\('js-jump'\)/.test(code));
 
-// —— 本地同步文件夹：纯合并核心 + 接入断言 ——
+// —— 本地同步文件夹：纯合并核心 + 内容/布局分离 + 接入断言 ——
 {
   const mk = (over) => Object.assign({ version: 1, nextZ: 1, notes: [], links: [] }, over);
-  const note = (id, text, updatedAt = 100, z = 1) => ({ id, text, color: 'blue', x: 0.4, y: 0.4, z, w: 240, h: 140, pinned: false, createdAt: 1, updatedAt });
+  const note = (id, text, updatedAt = 100, z = 1, extra = {}) => Object.assign(
+    { id, text, color: 'blue', x: 0.4, y: 0.4, z, w: 240, h: 140, pinned: false, createdAt: 1, updatedAt }, extra);
   const link = (id, from, to, createdAt = 1) => ({ id, from, to, createdAt });
   const base = mk({ notes: [note('a', 'A', 100, 1), note('b', 'B', 100, 2)], links: [link('l1', 'a', 'b')] });
-  // 远端未改，本地删除 b → 跟随删除
+  // 远端未改，本地删除 b → 跟随删除（依赖 b 的连线同时清掉）
   const localDel = mk({ notes: [note('a', 'A', 100, 1)], links: [link('l1', 'a', 'b')] });
   let m = syncCore.mergeWorkBoards(localDel, base, base);
-  check('同步合并：基线存在且另一方未改动时，删除生效', m.notes.length === 1 && m.notes[0].id === 'a' && m.links.length === 1, JSON.stringify(m.notes));
+  check('同步合并：基线存在且另一方未改动时删除生效，悬空连线一并去掉', m.notes.length === 1 && m.notes[0].id === 'a' && m.links.length === 0, JSON.stringify(m));
   // 本地删除 b，但远端改了 b → 保留远端编辑
   const remoteEdit = mk({ notes: [note('a', 'A', 100, 1), note('b', 'B-new', 200, 2)], links: [link('l1', 'a', 'b')] });
   m = syncCore.mergeWorkBoards(localDel, remoteEdit, base);
@@ -1365,12 +1366,84 @@ check('动画翻页期间加 js-jump、结束移除', /classList\.add\('js-jump'
   const left = mk({ notes: [note('x', 'X', 50, 3)] });
   const right = mk({ notes: [note('y', 'Y', 60, 4)], links: [] });
   m = syncCore.mergeWorkBoards(left, right, null);
-  check('同步合并：首次绑定无基线时两边新增都保留', m.notes.map(n => n.id).sort().join(',') === 'x,y' && m.nextZ >= 5, JSON.stringify(m.notes));
-  // 新增/删除连线按基线判断
+  check('同步合并：首次绑定无基线时两边新增都保留', m.notes.map(n => n.id).sort().join(',') === 'x,y', JSON.stringify(m.notes));
+  // 新增/删除连线按基线判断（两端需同时存在，否则按悬空处理）
   const localNoL = mk({ notes: [note('a', 'A', 100), note('b', 'B', 100)] });
   m = syncCore.mergeWorkBoards(localNoL, base, base);
-  check('同步合并：连线删除在基线未改动时生效、两端新增连线并集', m.links.length === 0 && syncCore.mergeWorkBoards(mk({ links: [link('ln1', 'a', 'b')] }), mk({ links: [link('ln2', 'a', 'b')] }), null).links.length === 2);
+  const unionL = syncCore.mergeWorkBoards(
+    mk({ notes: [note('a', 'A', 100), note('b', 'B', 100)], links: [link('ln1', 'a', 'b')] }),
+    mk({ notes: [note('a', 'A', 100), note('b', 'B', 100)], links: [link('ln2', 'a', 'b')] }), null);
+  check('同步合并：连线删除在基线未改动时生效、两端新增连线并集', m.links.length === 0 && unionL.links.length === 2, JSON.stringify({ m: m.links, u: unionL.links }));
   check('同步合并：boardsEqual 忽略引用，只比内容', syncCore.boardsEqual(base, JSON.parse(JSON.stringify(base))) && !syncCore.boardsEqual(base, remoteEdit));
+
+  // —— 内容与布局分离 ——
+  const layoutA = mk({ nextZ: 3, notes: [
+    note('a', 'A', 100, 1, { x: 0.1, y: 0.2, w: 300, h: 200, pinned: true }),
+    note('b', 'B', 100, 2, { x: 0.8, y: 0.7 })
+  ] });
+  const layoutB = mk({ notes: [
+    note('a', 'A EDIT', 300, 1, { x: 0.9, y: 0.9, w: 240, h: 140, pinned: false }),
+    note('b', 'B', 100, 2, { x: 0.1, y: 0.1 })
+  ] });
+  m = syncCore.mergeWorkBoards(layoutA, layoutB, null);
+  const plain = syncCore.boardContent(layoutA);
+  check('同步合并只输出内容字段：合并结果与 boardContent 都不带位置/尺寸/层级/图钉',
+    m.notes.every(n => !('x' in n) && !('y' in n) && !('w' in n) && !('h' in n) && !('z' in n) && !('pinned' in n))
+    && m.notes.find(n => n.id === 'a').text === 'A EDIT'
+    && plain.notes.every(n => !('x' in n) && !('y' in n) && !('w' in n) && !('h' in n)), JSON.stringify(m.notes));
+  const syncText = syncCore.serializeSyncBoard(m, Date.UTC(2027, 0, 3));
+  const syncObj = JSON.parse(syncText);
+  check('同步文件为新格式 work-board-content：便签只有 id/text/color/createdAt/updatedAt',
+    syncObj.kind === 'work-board-content' && syncObj.app === 'OMOnewtab'
+    && syncObj.board.notes.every(n => Object.keys(n).sort().join(',') === 'color,createdAt,id,text,updatedAt'),
+    JSON.stringify(syncObj.board.notes[0]));
+  const reParsed = syncCore.parseSyncBoard(syncText, 500);
+  check('新格式同步文件可解析回同一份内容，且不带布局提示',
+    reParsed.ok && syncCore.contentEqual(reParsed.board, m) && reParsed.layoutHints === null);
+  const legacyText = JSON.stringify({ app: 'OMOnewtab', kind: 'work-board', exportedAt: 'x', board: layoutA });
+  const legacyParsed = syncCore.parseSyncBoard(legacyText, 500);
+  check('旧格式同步文件仍可读取：只取内容，布局仅作为新便签的初始摆放提示',
+    legacyParsed.ok && legacyParsed.board.notes.every(n => !('x' in n) && !('w' in n))
+    && legacyParsed.layoutHints && legacyParsed.layoutHints.get('a').x === 0.1 && legacyParsed.layoutHints.get('a').w === 300);
+  check('同步文件解析：拒绝空内容 / 非 JSON / 错误 app / 未来版本',
+    !syncCore.parseSyncBoard('').ok && !syncCore.parseSyncBoard('not json').ok
+    && !syncCore.parseSyncBoard(JSON.stringify({ app: 'X', board: layoutA })).ok
+    && !syncCore.parseSyncBoard(JSON.stringify({ app: 'OMOnewtab', kind: 'work-board-content', board: { version: 99, notes: [] } })).ok);
+
+  // —— 内容套回本机布局 ——
+  const canvas = { width: 1160, height: 700 };
+  const localC = syncCore.composeLocalBoard(syncCore.boardContent(layoutA), layoutA, null, canvas);
+  check('套回本机布局：内容未变时整板完全不变（不会因同步重排本机）', syncCore.boardsEqual(localC, layoutA), JSON.stringify(localC.notes.map(n => [n.id, n.x, n.y, n.w, n.h, n.pinned])));
+  const remoteNewer = mk({ notes: [
+    note('a', 'A NEW', 300, 1, { x: 0.95, y: 0.95, w: 400, h: 260, pinned: false }),
+    note('b', 'B', 100, 2, { x: 0.2, y: 0.6 })
+  ] });
+  const merged2 = syncCore.mergeWorkBoards(layoutA, remoteNewer, null);
+  const comp2 = syncCore.composeLocalBoard(merged2, layoutA, null, canvas);
+  const a2 = comp2.notes.find(n => n.id === 'a');
+  check('其他设备改正文并挪动位置后：本机只更新正文，位置/尺寸/图钉仍用本机的',
+    a2.text === 'A NEW' && a2.updatedAt === 300 && a2.x === 0.1 && a2.y === 0.2 && a2.w === 300 && a2.h === 200 && a2.pinned === true
+    && comp2.notes.find(n => n.id === 'b').x === 0.8 && comp2.notes.find(n => n.id === 'b').y === 0.7, JSON.stringify(a2));
+  const remoteAdd = mk({ notes: [
+    note('a', 'A', 100, 1, { x: 0.1, y: 0.2, w: 300, h: 200, pinned: true }),
+    note('b', 'B', 100, 2, { x: 0.8, y: 0.7 }),
+    note('c', '新来的', 400, 3, { x: 0.1, y: 0.2, w: 240, h: 140 })
+  ] });
+  const merged3 = syncCore.mergeWorkBoards(layoutA, remoteAdd, null);
+  const comp3 = syncCore.composeLocalBoard(merged3, layoutA, null, canvas);
+  const c3 = comp3.notes.find(n => n.id === 'c');
+  check('其他设备新增的便签：本机按当前画布自动找空位，不套用远端布局也不压住已有便签',
+    !!c3 && c3.text === '新来的' && c3.x >= 0 && c3.x <= 1 && c3.y >= 0 && c3.y <= 1
+    && !(c3.x === 0.1 && c3.y === 0.2) && comp3.notes.length === 3 && comp3.nextZ === 4, JSON.stringify(c3));
+  const fresh = syncCore.composeLocalBoard(legacyParsed.board, mk({ notes: [], nextZ: 1 }), legacyParsed.layoutHints, canvas);
+  check('旧格式文件在全新设备上绑定：按旧文件的布局作为本机初始摆放',
+    fresh.notes.length === 2 && fresh.notes.find(n => n.id === 'a').x === 0.1 && fresh.notes.find(n => n.id === 'a').w === 300
+    && fresh.notes.every(n => n.pinned === false), JSON.stringify(fresh.notes.map(n => [n.id, n.x, n.y, n.w])));
+  // 挪动 / 缩放 / 图钉不应刷新内容时间戳（否则一台挪位置会整张盖掉另一台改的正文）
+  const boardCode = read('../src/work-board.js');
+  check('挪动/缩放/图钉不再刷新 updatedAt：只在编辑正文/颜色时写入（一处 = now）',
+    (boardCode.match(/updatedAt\s*=/g) || []).length === 1 && /n\.updatedAt = now;/.test(boardCode),
+    String((boardCode.match(/updatedAt\s*=/g) || []).length));
 }
 check('本地同步文件夹模块：File System Access + IndexedDB 句柄，不发网络请求',
   /showSaveFilePicker/.test(read('../src/work-file-sync.js'))
