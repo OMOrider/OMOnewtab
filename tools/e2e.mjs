@@ -205,25 +205,6 @@ for (const [src, dst] of [['newtab.html', 'harness.html'], ['options.html', 'opt
   fs.writeFileSync(path.join(tmp, dst), page, 'utf8');
 }
 
-// 本机 JSON 备份文件夹具（导出/导入测试用；放在临时目录，不涉及真实用户数据）
-const importGoodFile = path.join(tmp, 'work-notes-good.json');
-const importBadFile = path.join(tmp, 'work-notes-bad.json');
-const importPayload = {
-  app: 'OMOnewtab',
-  kind: 'work-board',
-  exportedAt: '2026-12-31T04:00:00.000Z',
-  board: {
-    version: 1,
-    nextZ: 3,
-    notes: [
-      { id: 'imp-1', text: '导入的第一张\n位置靠左下', color: 'mint', x: 0.15, y: 0.78, z: 1, createdAt: 1700000000000, updatedAt: 1700000001000 },
-      { id: 'imp-2', text: '导入的第二张', color: 'lilac', x: 0.74, y: 0.22, z: 2, createdAt: 1700000002000, updatedAt: 1700000003000 }
-    ]
-  }
-};
-fs.writeFileSync(importGoodFile, JSON.stringify(importPayload, null, 2), 'utf8');
-fs.writeFileSync(importBadFile, JSON.stringify({ app: 'OMOnewtab', kind: 'work-board', board: { version: 2, notes: [] } }), 'utf8');
-
 /* ---------- 2. 本地静态服务 ---------- */
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -701,32 +682,6 @@ try {
   const longAfter = JSON.parse(await ev(`(() => { const body = document.querySelector('#workNoteLayer .note[data-id="long-1"] .note-body'); return JSON.stringify({ scrollTop: body ? body.scrollTop : -1, pageY: window.scrollY, workTop: document.getElementById('pageWork').offsetTop, jumping: document.documentElement.classList.contains('js-jump') }); })()`));
   check('长便签正文内部滚动，滚轮不翻页', longInfo.has && longInfo.scrollable && longAfter.scrollTop > 0 && Math.abs(longAfter.pageY - longAfter.workTop) <= 2 && !longAfter.jumping, JSON.stringify({ longInfo, longAfter }));
 
-  /* 本机 JSON 备份：导出（本机下载）→ 导入（本机文件）→ 撤销 → 拒绝非法文件 */
-  await ev(`(() => { window.__downloads = []; window.__origAnchorClick = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { window.__downloads.push({ download: this.download, href: this.href }); }; })()`);
-  const exportUi = JSON.parse(await ev(`JSON.stringify({ exportDisabled: document.getElementById('btnExportWorkNotes').disabled, importDisabled: document.getElementById('btnImportWorkNotes').disabled, exportTitle: document.getElementById('btnExportWorkNotes').title, hasInput: !!document.getElementById('workImportFile'), accept: document.getElementById('workImportFile').getAttribute('accept'), hidden: document.getElementById('workImportFile').hidden })`));
-  check('工作页提供导出/导入 JSON 按钮（可用）与隐藏的本机文件选择框（只看 .json）', exportUi.exportDisabled === false && exportUi.importDisabled === false && exportUi.exportTitle === '导出便签 JSON（内容与位置）' && exportUi.hasInput && exportUi.accept === '.json,application/json' && exportUi.hidden === true, JSON.stringify(exportUi));
-  await ev(`document.getElementById('btnExportWorkNotes').click()`);
-  await sleep(450);
-  const exported = JSON.parse(await ev(`(async () => { const d = window.__downloads[window.__downloads.length - 1]; if (!d) return JSON.stringify({ none: true }); const text = await (await fetch(d.href)).text(); let parsed = null; try { parsed = JSON.parse(text); } catch (e) {} const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ filename: d.download, parsed, raw, lastToast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent }); })()`));
-  const expBoard = exported.parsed && exported.parsed.board;
-  check('导出下载本机 JSON：含应用/版本/导出时间与便签内容、颜色、归一化位置、层级', !!exported.filename && /^omonewtab-work-notes-\d{8}-\d{4}\.json$/.test(exported.filename) && !!exported.parsed && exported.parsed.app === 'OMOnewtab' && exported.parsed.kind === 'work-board' && typeof exported.parsed.exportedAt === 'string' && !!expBoard && expBoard.version === 1 && expBoard.notes.length === 1 && expBoard.notes[0].id === 'long-1' && expBoard.notes[0].text === exported.raw.notes[0].text && expBoard.notes[0].color === 'cloud' && expBoard.notes[0].x === 0.3 && expBoard.notes[0].y === 0.2 && expBoard.notes[0].z === 1 && exported.lastToast === '已导出 1 张便签', JSON.stringify({ filename: exported.filename, notes: expBoard && expBoard.notes.length, toast: exported.lastToast }));
-  await ev(`HTMLAnchorElement.prototype.click = window.__origAnchorClick`);
-  const inputObj = await send('Runtime.evaluate', { expression: `document.getElementById('workImportFile')` });
-  await send('DOM.enable');
-  await send('DOM.setFileInputFiles', { files: [importGoodFile], objectId: inputObj.result.objectId });
-  await sleep(900);
-  const imported = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; const els = [...document.querySelectorAll('#workNoteLayer .note')]; const cr = document.getElementById('workBoardCanvas').getBoundingClientRect(); return JSON.stringify({ count: els.length, countText: document.getElementById('workNoteCount').textContent, texts: els.map(e => e.querySelector('.note-body').textContent), colors: els.map(e => e.querySelector('.note-inner').className), ids: els.map(e => e.dataset.id), stored: raw, allInBounds: els.every(e => { const r = e.getBoundingClientRect(); return r.left >= cr.left + 5 && r.top >= cr.top + 5 && r.right <= cr.right - 5 && r.bottom <= cr.bottom - 5; }), inputValue: document.getElementById('workImportFile').value, lastToast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent, lastAction: [...document.querySelectorAll('.toast-action')].pop() && [...document.querySelectorAll('.toast-action')].pop().textContent }); })()`));
-  check('选择本机 JSON 导入：内容和位置/颜色/层级完整覆盖，板面重新渲染且文件框清空', imported.count === 2 && imported.countText === '2 张' && imported.texts[0] === '导入的第一张\n位置靠左下' && imported.texts[1] === '导入的第二张' && /note-mint/.test(imported.colors[0]) && /note-lilac/.test(imported.colors[1]) && imported.ids[0] === 'imp-1' && imported.ids[1] === 'imp-2' && imported.stored.nextZ === 3 && imported.stored.notes.length === 2 && imported.stored.notes[0].x === 0.15 && imported.stored.notes[0].y === 0.78 && imported.stored.notes[0].z === 1 && imported.stored.notes[0].createdAt === 1700000000000 && imported.stored.notes[0].updatedAt === 1700000001000 && imported.stored.notes[1].x === 0.74 && imported.stored.notes[1].y === 0.22 && imported.stored.notes[1].z === 2 && imported.allInBounds && imported.inputValue === '' && imported.lastToast === '已导入 2 张便签（替换原有 1 张）' && imported.lastAction === '撤销', JSON.stringify({ count: imported.count, countText: imported.countText, stored: imported.stored, toast: imported.lastToast, bounds: imported.allInBounds }));
-  await ev(`[...document.querySelectorAll('.toast-action')].pop().click()`);
-  await sleep(800);
-  const undoImport = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; const els = [...document.querySelectorAll('#workNoteLayer .note')]; return JSON.stringify({ raw, count: els.length, firstText: els[0] && els[0].querySelector('.note-body').textContent.slice(0, 6), focusId: document.activeElement && document.activeElement.id, lastToast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent }); })()`));
-  check('导入后可一键撤销：恢复导入前的便签、坐标与正文', undoImport.count === 1 && undoImport.raw.notes.length === 1 && undoImport.raw.notes[0].id === 'long-1' && undoImport.raw.notes[0].x === 0.3 && undoImport.raw.notes[0].y === 0.2 && undoImport.raw.notes[0].z === 1 && undoImport.firstText === '快捷指令 1' && undoImport.lastToast === '已恢复导入前的便签', JSON.stringify({ count: undoImport.count, note: undoImport.raw.notes[0] && { id: undoImport.raw.notes[0].id, x: undoImport.raw.notes[0].x, y: undoImport.raw.notes[0].y }, toast: undoImport.lastToast }));
-  const badInputObj = await send('Runtime.evaluate', { expression: `document.getElementById('workImportFile')` });
-  await send('DOM.setFileInputFiles', { files: [importBadFile], objectId: badInputObj.result.objectId });
-  await sleep(500);
-  const badImport = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; const lastToast = [...document.querySelectorAll('.toast-text')].pop(); return JSON.stringify({ count: document.querySelectorAll('#workNoteLayer .note').length, noteId: raw.notes[0] && raw.notes[0].id, noteCount: raw.notes.length, toast: lastToast && lastToast.textContent, isError: lastToast ? !!lastToast.parentElement && lastToast.parentElement.classList.contains('toast-error') : false }); })()`));
-  check('导入未来版本/非法 JSON 被拒绝：保留现有便签并提示错误', badImport.count === 1 && badImport.noteId === 'long-1' && badImport.noteCount === 1 && badImport.toast === '导入失败：文件来自更新版本，当前版本无法导入' && badImport.isError === true, JSON.stringify(badImport));
-
   /* 右下角图钉按钮 → 图钉模式 → 点击便签固定/拔下；图钉只固定位置，便签操作栏只保留编辑/删除 */
   const noteActions = JSON.parse(await ev(`JSON.stringify([...document.querySelectorAll('#workNoteLayer .note[data-id="long-1"] .note-action')].map(b => b.dataset.action))`));
   const cornerTools = JSON.parse(await ev(`(() => { const tools = document.getElementById('workModeTools').getBoundingClientRect(); const add = document.getElementById('btnAddWorkNote').getBoundingClientRect(); const pin = document.getElementById('btnPinMode'); const br = document.getElementById('workBoard').getBoundingClientRect(); return JSON.stringify({ actions: ${JSON.stringify(noteActions)}, pinLabel: pin.getAttribute('aria-label'), pinPressed: pin.getAttribute('aria-pressed'), toolsRight: Math.round(br.right - tools.right), toolsBottom: Math.round(br.bottom - tools.bottom), nearAdd: Math.round(add.left - tools.right), inCorner: tools.left > br.left + br.width / 2 && tools.top > br.top + br.height / 2 }); })()`));
@@ -825,12 +780,6 @@ try {
   await sleep(700);
   const linkUndone = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ links: raw.links.length, groups: document.querySelectorAll('#workLinkLayer .work-link-group').length, toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent }); })()`));
   check('撤销取消连线后连线恢复', linkUndone.links === 1 && linkUndone.groups === 1 && linkUndone.toast === '已恢复连线', JSON.stringify(linkUndone));
-  await ev(`(() => { window.__downloads2 = []; window.__origAnchorClick2 = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { window.__downloads2.push({ download: this.download, href: this.href }); }; })()`);
-  await ev(`document.getElementById('btnExportWorkNotes').click()`);
-  await sleep(450);
-  const exportedLinks = JSON.parse(await ev(`(async () => { const d = window.__downloads2[window.__downloads2.length - 1]; if (!d) return JSON.stringify({ none: true }); const text = await (await fetch(d.href)).text(); const parsed = JSON.parse(text); return JSON.stringify({ links: parsed.board.links, pinned: parsed.board.notes.map(n => n.pinned), notes: parsed.board.notes.length }); })()`));
-  await ev(`HTMLAnchorElement.prototype.click = window.__origAnchorClick2`);
-  check('导出的 JSON 同时包含连线与图钉状态（可随备份迁移）', Array.isArray(exportedLinks.links) && exportedLinks.links.length === 1 && exportedLinks.links[0].from === 'long-1' && exportedLinks.links[0].to === secondId && Array.isArray(exportedLinks.pinned) && exportedLinks.pinned.length === 2 && exportedLinks.pinned.every(p => p === false) && exportedLinks.notes === 2, JSON.stringify(exportedLinks));
   await ev(`document.querySelector('#workNoteLayer .note[data-id="${secondId}"] [data-action="delete"]').click()`);
   await sleep(600);
   const deletedLinked = JSON.parse(await ev(`(() => { const raw = JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board; return JSON.stringify({ notes: raw.notes.length, noteIds: raw.notes.map(n => n.id), links: raw.links.length, groups: document.querySelectorAll('#workLinkLayer .work-link-group').length, toast: [...document.querySelectorAll('.toast-text')].pop() && [...document.querySelectorAll('.toast-text')].pop().textContent }); })()`));
@@ -965,7 +914,7 @@ try {
     await ev(`(() => { document.getElementById('workNoteText').value = '自动同步的新便签'; document.getElementById('btnWorkNoteSave').click(); })()`);
     await sleep(1800);
     const autoSaved = JSON.parse(await ev(`(() => { const parsed = JSON.parse(window.__syncFile.text); return JSON.stringify({ writes: window.__syncFile.writes, fileNotes: parsed.board.notes.length, hasText: parsed.board.notes.some(n => n.text === '自动同步的新便签'), local: JSON.parse(localStorage.getItem('omo_stub_local') || '{}').omo_work_board.notes.length }); })()`));
-    check('本地新增便签后自动防抖写入同步文件（无需手动导出）', autoSaved.writes >= 2 && autoSaved.fileNotes === 5 && autoSaved.local === 5 && autoSaved.hasText, JSON.stringify(autoSaved));
+    check('本地新增便签后自动防抖写入同步文件', autoSaved.writes >= 2 && autoSaved.fileNotes === 5 && autoSaved.local === 5 && autoSaved.hasText, JSON.stringify(autoSaved));
     // 模拟另一台电脑/NAS 同步客户端改写了文件：立即同步应拉取并合入本地
     await ev(`(() => { const obj = JSON.parse(window.__syncFile.text); obj.board.notes.push({ id: 'remote-sync-1', text: '来自另一台电脑的便签', color: 'mint', x: 0.3, y: 0.3, z: 8, w: 240, h: 140, pinned: false, createdAt: Date.now() - 5000, updatedAt: Date.now() + 1000 }); obj.board.nextZ = 9; window.__syncFile.text = JSON.stringify(obj); })()`);
     await ev(`document.getElementById('btnWorkFileSync').click()`);

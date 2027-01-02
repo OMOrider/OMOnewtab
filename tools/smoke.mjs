@@ -292,15 +292,11 @@ check('工作页便签只写入 chrome.storage.local，不新增权限也不走 
   && /chrome\.storage\.local\.set/.test(read('../src/work-board.js'))
   && !/chrome\.storage\.sync/.test(read('../src/work-board.js'))
   && /"storage"/.test(JSON.stringify(manifest.permissions)));
-check('工作页提供导出/导入 JSON 入口：本地下载与本地文件选择，不引入联网同步',
-  /id="btnExportWorkNotes"[^>]*title="导出便签 JSON（内容与位置）"/.test(html)
-  && /id="btnImportWorkNotes"[^>]*title="导入便签 JSON（覆盖当前便签，可撤销）"/.test(html)
-  && /<input id="workImportFile" type="file" accept="\.json,application\/json" hidden>/.test(html)
+check('工作页已移除导出/导入按钮，仅保留本地同步入口；不引入联网同步',
+  !/id="btnExportWorkNotes"|id="btnImportWorkNotes"|id="workImportFile"/.test(html)
   && /\.board-tool-btn\s*\{[^}]*height:\s*28px/.test(css)
-  && /serializeWorkBoardExport/.test(read('../src/work-board.js'))
-  && /parseWorkBoardImport/.test(read('../src/work-board.js'))
-  && /URL\.createObjectURL\(blob\)/.test(read('../src/work-board.js'))
-  && /a\.download = res\.filename/.test(read('../src/work-board.js'))
+  && !/exportToFile|importWorkBoardText|importWorkBoardFile|exportWorkBoardJSON/.test(read('../src/work-board.js'))
+  && !/URL\.createObjectURL\(blob\)/.test(read('../src/work-board.js'))
   && /makeWorkLink/.test(read('../src/work-board.js'))
   && /togglePin/.test(read('../src/work-board.js'))
   && /completeLink/.test(read('../src/work-board.js'))

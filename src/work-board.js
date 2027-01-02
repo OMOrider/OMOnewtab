@@ -1,11 +1,9 @@
 /* 工作页便签洞洞板：渲染、编辑弹窗、Pointer 拖动、键盘移动与 chrome.storage.local 持久化。 */
 import {
   WORK_BOARD_STORAGE_KEY, MAX_NOTES, MAX_NOTE_TEXT, NOTE_COLORS, WORK_NOTE_EDGE, MAX_LINKS,
-  WORK_BOARD_IMPORT_MAX_BYTES,
   DEFAULT_NOTE_WIDTH, MIN_NOTE_WIDTH, MAX_NOTE_WIDTH, MIN_NOTE_HEIGHT, MAX_NOTE_HEIGHT,
   normalizeNoteColor, normalizeWorkBoard, emptyWorkBoard, cloneWorkBoard, makeWorkNote, makeWorkLink,
   calcNoteRanges, normalizedToPixels, pixelsToNormalized, clampNum,
-  serializeWorkBoardExport, parseWorkBoardImport
 } from './work-board-model.js';
 
 const ICONS = {
@@ -32,9 +30,6 @@ export function createWorkBoard(deps) {
   const countEl = $('workNoteCount');
   const addBtn = $('btnAddWorkNote');
   const pinModeBtn = $('btnPinMode');
-  const exportBtn = $('btnExportWorkNotes');
-  const importBtn = $('btnImportWorkNotes');
-  const importInput = $('workImportFile');
   const mask = $('workNoteMask');
   const modal = mask.querySelector('.note-modal');
   const titleEl = $('workNoteModalTitle');
@@ -87,19 +82,14 @@ export function createWorkBoard(deps) {
     if (res.reason === 'readonly') return '当前数据版本较新，便签为只读';
     if (res.reason === 'read') return '读取本地存储失败';
     if (res.reason === 'write') return '写入本地存储失败';
-    if (res.reason === 'empty') return '还没有便签可导出';
-    if (res.reason === 'invalid') return '文件格式不正确';
     return '操作失败';
   }
 
-  /* 新建 / 导出 / 导入三个入口跟随加载与只读状态启停 */
+  /* 新建入口跟随加载与只读状态启停 */
   function syncBoardActions() {
     const blocked = !loaded || loadFailed || readOnly;
     addBtn.disabled = blocked;
     pinModeBtn.disabled = blocked;
-    importBtn.disabled = blocked;
-    exportBtn.disabled = blocked || state.notes.length === 0;
-    exportBtn.title = (blocked || state.notes.length === 0) ? '还没有便签可导出' : '导出便签 JSON（内容与位置）';
   }
 
   /* ===== 持久化队列 ===== */
@@ -1192,129 +1182,6 @@ export function createWorkBoard(deps) {
     });
   }
 
-  /* ===== 本机 JSON 备份：导出 / 导入（替代联网同步，全程不发起网络请求） ===== */
-  function exportFilename(now) {
-    const p = n => String(n).padStart(2, '0');
-    return 'omonewtab-work-notes-' + now.getFullYear() + p(now.getMonth() + 1) + p(now.getDate()) + '-' + p(now.getHours()) + p(now.getMinutes()) + '.json';
-  }
-
-  /** 导出前先等队列落盘并重读最新数据；返回 JSON 文本供下载/测试，不改动看板 */
-  async function exportWorkBoardJSON() {
-    await queue.catch(() => {});
-    if (readOnly) return { ok: false, reason: 'readonly' };
-    if (loadFailed) return { ok: false, reason: 'read' };
-    let latest;
-    try { latest = await readLatest(); }
-    catch (e) { return { ok: false, reason: 'read', error: e }; }
-    if (latest.readOnly) {
-      readOnly = true;
-      showReadOnlyState();
-      return { ok: false, reason: 'readonly' };
-    }
-    if (!latest.board.notes.length) return { ok: false, reason: 'empty' };
-    const now = new Date();
-    return {
-      ok: true,
-      json: serializeWorkBoardExport(latest.board, now.getTime()),
-      filename: exportFilename(now),
-      count: latest.board.notes.length
-    };
-  }
-
-  /** 触发浏览器本机下载（Blob + <a download>，不发起网络请求） */
-  async function exportToFile() {
-    const res = await exportWorkBoardJSON();
-    if (!res.ok) {
-      toast((res.reason === 'empty' ? '' : '导出失败：') + errorText(res), { type: 'error' });
-      return res;
-    }
-    try {
-      const blob = new Blob([res.json], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = res.filename;
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { /* 忽略 */ } }, 1000);
-    } catch (e) {
-      toast('导出失败：浏览器不支持本机下载', { type: 'error' });
-      return { ok: false, reason: 'write', error: e };
-    }
-    toast('已导出 ' + res.count + ' 张便签');
-    return res;
-  }
-
-  /**
-   * 导入 JSON 文本并整板替换（经队列写前重读，保留内容/颜色/位置/层级），成功后可用 Toast 撤销。
-   * 校验失败不改动当前看板；只读 / 读取失败状态由 applyOp 拒绝。
-   */
-  async function importWorkBoardText(text) {
-    /** @type {any} */
-    const parsed = parseWorkBoardImport(text);
-    if (!parsed.ok) {
-      toast('导入失败：' + parsed.error, { type: 'error' });
-      return { ok: false, reason: 'invalid', error: parsed.error };
-    }
-    const incoming = parsed.board;
-    /** @type {any} */
-    let previous = null;
-    const res = await applyOp(working => {
-      previous = cloneWorkBoard(working);
-      working.version = incoming.version;
-      working.nextZ = incoming.nextZ;
-      working.notes = incoming.notes.map(n => ({ ...n }));
-      return { ok: true, result: incoming.notes.length };
-    });
-    if (!res.ok) {
-      toast('导入失败：' + errorText(res), { type: 'error' });
-      return { ok: false, reason: res.reason };
-    }
-    pendingExternal = false;
-    const count = incoming.notes.length;
-    const prevCount = previous ? previous.notes.length : 0;
-    const cleaned = parsed.warnings.length ? '（部分内容已按规则清洗）' : '';
-    const message = (count === 0 ? '已导入空看板' : '已导入 ' + count + ' 张便签')
-      + (prevCount ? '（替换原有 ' + prevCount + ' 张）' : '') + cleaned;
-    toast(message, {
-      actionLabel: '撤销',
-      duration: 6000,
-      onAction: async () => {
-        const snapshot = cloneWorkBoard(/** @type {any} */ (previous));
-        const undo = await applyOp(working => {
-          working.version = snapshot.version;
-          working.nextZ = snapshot.nextZ;
-          working.notes = snapshot.notes.map(n => ({ ...n }));
-          return { ok: true };
-        });
-        if (!undo.ok) {
-          toast('撤销失败：' + errorText(undo), { type: 'error' });
-          return;
-        }
-        toast('已恢复导入前的便签');
-      }
-    });
-    return { ok: true, count, warnings: parsed.warnings };
-  }
-
-  /** 读取用户选中的本地 .json 文件（File.text()，不上传） */
-  async function importWorkBoardFile(file) {
-    if (!file) return { ok: false, reason: 'empty' };
-    if (file.size > WORK_BOARD_IMPORT_MAX_BYTES) {
-      toast('导入失败：文件过大（最多 2 MB）', { type: 'error' });
-      return { ok: false, reason: 'invalid', error: '文件过大' };
-    }
-    let text;
-    try { text = await file.text(); }
-    catch (e) {
-      toast('导入失败：无法读取文件', { type: 'error' });
-      return { ok: false, reason: 'read', error: e };
-    }
-    return importWorkBoardText(text);
-  }
-
   /** 同步用：等本页写队列落盘后返回最新看板（允许空板） */
   async function getBoardForSync() {
     await queue.catch(() => {});
@@ -1428,16 +1295,6 @@ export function createWorkBoard(deps) {
       openEditor(null, addBtn);
     });
     pinModeBtn.addEventListener('click', () => { togglePinMode(); });
-    exportBtn.addEventListener('click', () => { exportToFile(); });
-    importBtn.addEventListener('click', () => {
-      if (!loaded || loadFailed || readOnly) return;
-      importInput.click();
-    });
-    importInput.addEventListener('change', () => {
-      const file = importInput.files && importInput.files[0];
-      importInput.value = '';
-      if (file) importWorkBoardFile(file);
-    });
     canvas.addEventListener('click', e => {
       if (!activeTool) return;
       const target = /** @type {Element} */ (e.target);
@@ -1509,10 +1366,6 @@ export function createWorkBoard(deps) {
     cancelPinMode: () => cancelToolMode(),
     cancelToolMode,
     getToolMode: () => activeTool,
-    exportWorkBoardJSON,
-    exportToFile,
-    importWorkBoardText,
-    importWorkBoardFile,
     getBoardForSync,
     applySyncedBoard,
     /* 仅测试/调试使用 */
